@@ -38,25 +38,22 @@ export default function PromoBannerSection() {
                 className="text-xs font-700 uppercase tracking-widest text-white/60 mb-4 block reveal-on-scroll"
                 style={{ fontWeight: 700 }}
               >
-                Limited time offer
+                Launching soon
               </span>
               <h2 className="font-display text-3xl md:text-4xl lg:text-5xl text-white leading-tight tracking-tight mb-4 reveal-on-scroll">
-                Your first Sanwaro booking deserves something special.
+                Beauty and grooming, a few taps away.
               </h2>
               <p className="text-white/80 text-lg mb-8 reveal-on-scroll">
-                Get{' '}
-                <span className="font-700 text-white" style={{ fontWeight: 700 }}>
-                  20% off
-                </span>{' '}
-                your first appointment. No code needed — discount applied at checkout.
+                The Sanwaro app is on its way. Discover salons near you, choose your stylist and
+                book without calling.
               </p>
               <div className="reveal-on-scroll">
                 <Link
-                  href="/explore"
+                  href="/download"
                   className="inline-flex items-center gap-2 bg-white text-primary font-700 px-7 py-3.5 rounded-full hover:bg-primary-soft transition-colors text-sm"
                   style={{ fontWeight: 700 }}
                 >
-                  Explore salons
+                  Get the Sanwaro App
                   <svg
                     width="16"
                     height="16"

@@ -5,19 +5,62 @@ import Link from 'next/link';
 import Icon from '@/components/ui/AppIcon';
 
 const services = [
-  { icon: 'ScissorsIcon', label: 'Haircut', color: 'bg-primary-soft', iconColor: 'text-primary' },
+  {
+    icon: 'ScissorsIcon',
+    label: 'Haircut',
+    href: '/services#haircuts',
+    color: 'bg-primary-soft',
+    iconColor: 'text-primary',
+  },
   {
     icon: 'SparklesIcon',
     label: 'Hair Styling',
+    href: '/services#hair-styling',
     color: 'bg-cream',
     iconColor: 'text-primary-dark',
   },
-  { icon: 'UserIcon', label: 'Beard', color: 'bg-muted', iconColor: 'text-foreground' },
-  { icon: 'FaceSmileIcon', label: 'Facial', color: 'bg-primary-soft', iconColor: 'text-primary' },
-  { icon: 'HandRaisedIcon', label: 'Nails', color: 'bg-cream', iconColor: 'text-primary-dark' },
-  { icon: 'HeartIcon', label: 'Spa', color: 'bg-muted', iconColor: 'text-foreground' },
-  { icon: 'SwatchIcon', label: 'Hair Colour', color: 'bg-primary-soft', iconColor: 'text-primary' },
-  { icon: 'StarIcon', label: 'Makeup', color: 'bg-cream', iconColor: 'text-primary-dark' },
+  {
+    icon: 'UserIcon',
+    label: 'Beard',
+    href: '/services#beard-grooming',
+    color: 'bg-muted',
+    iconColor: 'text-foreground',
+  },
+  {
+    icon: 'FaceSmileIcon',
+    label: 'Facial',
+    href: '/services#facial-skin',
+    color: 'bg-primary-soft',
+    iconColor: 'text-primary',
+  },
+  {
+    icon: 'HandRaisedIcon',
+    label: 'Nails',
+    href: '/services#nails',
+    color: 'bg-cream',
+    iconColor: 'text-primary-dark',
+  },
+  {
+    icon: 'HeartIcon',
+    label: 'Spa',
+    href: '/services#spa-wellness',
+    color: 'bg-muted',
+    iconColor: 'text-foreground',
+  },
+  {
+    icon: 'SwatchIcon',
+    label: 'Hair Colour',
+    href: '/services#hair-colour',
+    color: 'bg-primary-soft',
+    iconColor: 'text-primary',
+  },
+  {
+    icon: 'StarIcon',
+    label: 'Makeup',
+    href: '/services#makeup',
+    color: 'bg-cream',
+    iconColor: 'text-primary-dark',
+  },
 ];
 
 export default function ServicesSection() {
@@ -59,7 +102,7 @@ export default function ServicesSection() {
           {services.map((service, i) => (
             <Link
               key={service.label}
-              href="/explore"
+              href={service.href}
               className={`reveal-on-scroll reveal-on-scroll-delay-${Math.min(i + 1, 4)} flex flex-col items-center gap-3 group cursor-pointer`}
             >
               <div

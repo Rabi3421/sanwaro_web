@@ -39,20 +39,20 @@ export default function FinalCtaSection() {
           <span className="italic text-primary">closer than you think.</span>
         </h2>
         <p className="text-muted-foreground text-lg md:text-xl leading-relaxed max-w-xl mx-auto mb-10 reveal-on-scroll">
-          Join thousands of people discovering and booking the best salons near them on Sanwaro.
+          Discover salons near you and book in a few taps with the Sanwaro app — launching soon.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 reveal-on-scroll">
           <Link
-            href="/explore"
+            href="/download"
             className="btn-primary px-8 py-4 text-base w-full sm:w-auto text-center"
           >
-            Find a Salon
+            Get the App
           </Link>
           <Link
             href="/for-business"
             className="btn-outline px-8 py-4 text-base w-full sm:w-auto text-center"
           >
-            List Your Salon
+            Join as a Salon Partner
           </Link>
         </div>
       </div>

@@ -9,28 +9,25 @@ const steps = [
     icon: 'MagnifyingGlassIcon',
     title: 'Discover',
     description:
-      'Search salons near you by service, price or rating. Browse photos and read real reviews.',
+      'Find salons near you by service or category. Browse photos, services and genuine reviews.',
   },
   {
     number: '02',
     icon: 'ClipboardDocumentListIcon',
     title: 'Choose',
-    description:
-      'Pick your service, select a stylist and see live availability — all in one place.',
+    description: 'Pick your service, select a stylist and see available times — all in one place.',
   },
   {
     number: '03',
     icon: 'CalendarDaysIcon',
     title: 'Book',
-    description:
-      'Confirm your slot in seconds. No calls, no waiting. Instant booking confirmation.',
+    description: 'Confirm your slot in a few taps. No calls, no waiting on hold.',
   },
   {
     number: '04',
     icon: 'SparklesIcon',
     title: 'Get ready',
-    description:
-      'Show up, sit back and enjoy. Your stylist is ready for you, exactly when you arrive.',
+    description: 'Get a reminder before your visit, then sit back and enjoy your appointment.',
   },
 ];
 
@@ -72,7 +69,7 @@ export default function HowItWorksSection() {
             How Sanwaro works
           </h2>
           <p className="text-muted-foreground text-lg max-w-md mx-auto">
-            From discovery to appointment — it takes under 2 minutes.
+            Discover, choose and book — all in one app.
           </p>
         </div>
 

@@ -5,7 +5,13 @@ import Link from 'next/link';
 import AppImage from '@/components/ui/AppImage';
 import Icon from '@/components/ui/AppIcon';
 
-const quickLinks = ['Haircut', 'Facial', 'Nails', 'Spa', "Men's Grooming"];
+const quickLinks = [
+  { label: 'Haircut', href: '/services#haircuts' },
+  { label: 'Facial', href: '/services#facial-skin' },
+  { label: 'Nails', href: '/services#nails' },
+  { label: 'Spa', href: '/services#spa-wellness' },
+  { label: "Men's Grooming", href: '/services#beard-grooming' },
+];
 
 export default function HeroSection() {
   const heroRef = useRef<HTMLElement>(null);
@@ -74,7 +80,7 @@ export default function HeroSection() {
               fill="rgba(255,255,255,0.75)"
             >
               <textPath href="#badgePath" startOffset="0%">
-                TRUSTED · SALONS · NEAR YOU ·
+                DISCOVER · CHOOSE · BOOK ·
               </textPath>
             </text>
           </svg>
@@ -87,7 +93,7 @@ export default function HeroSection() {
       {/* Hero content */}
       <div className="relative z-10 w-full max-w-7xl mx-auto px-5 md:px-8 pb-14 pt-36 md:pb-20 md:pt-40">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-end">
-          {/* Left — Text + Search */}
+          {/* Left — Text + Actions */}
           <div className="lg:col-span-7 flex flex-col gap-7">
             {/* Eyebrow */}
             <div className="flex items-center gap-2.5">
@@ -113,40 +119,35 @@ export default function HeroSection() {
               className="text-white/75 text-lg md:text-xl leading-relaxed max-w-lg font-400"
               style={{ fontWeight: 400 }}
             >
-              Discover trusted salons near you, compare services and prices, choose your time and
-              book without calling.
+              Discover salons near you, compare services, choose your stylist and book without
+              calling — all in the Sanwaro app.
             </p>
 
-            {/* Search Component */}
+            {/* Primary actions (same glass panel that previously held the web search) */}
             <div className="glass-warm rounded-2xl p-2 max-w-xl mt-1">
               <div className="flex flex-col sm:flex-row gap-2">
-                <div className="flex items-center gap-2.5 flex-1 bg-white rounded-xl px-4 py-3.5 border border-border">
-                  <Icon name="MapPinIcon" size={18} className="text-primary flex-shrink-0" />
-                  <input
-                    type="text"
-                    placeholder="Mumbai, Delhi, Bengaluru..."
-                    className="flex-1 text-sm text-foreground placeholder:text-muted-foreground bg-transparent focus:outline-none search-input"
-                    readOnly
-                  />
-                </div>
-                <div className="flex items-center gap-2.5 flex-1 bg-white rounded-xl px-4 py-3.5 border border-border">
-                  <Icon
-                    name="MagnifyingGlassIcon"
-                    size={18}
-                    className="text-muted-foreground flex-shrink-0"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Search salons, services..."
-                    className="flex-1 text-sm text-foreground placeholder:text-muted-foreground bg-transparent focus:outline-none search-input"
-                    readOnly
-                  />
-                </div>
                 <Link
-                  href="/explore"
-                  className="btn-primary px-6 py-3.5 text-sm text-center flex-shrink-0 rounded-xl"
+                  href="/download"
+                  className="btn-primary flex-1 flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm text-center rounded-xl"
                 >
-                  Search
+                  <Icon
+                    name="DevicePhoneMobileIcon"
+                    size={18}
+                    className="text-white flex-shrink-0"
+                  />
+                  Get the Sanwaro App
+                </Link>
+                <Link
+                  href="/for-business"
+                  className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl px-4 py-3.5 border border-border text-sm font-700 text-foreground hover:text-primary transition-colors"
+                  style={{ fontWeight: 700 }}
+                >
+                  <Icon
+                    name="BuildingStorefrontIcon"
+                    size={18}
+                    className="text-primary flex-shrink-0"
+                  />
+                  For Salon Owners
                 </Link>
               </div>
             </div>
@@ -158,11 +159,11 @@ export default function HeroSection() {
               </span>
               {quickLinks.map((tag) => (
                 <Link
-                  key={tag}
-                  href="/explore"
+                  key={tag.label}
+                  href={tag.href}
                   className="tag-pill bg-white/15 text-white/85 hover:bg-white/25 transition-colors border border-white/20 cursor-pointer"
                 >
-                  {tag}
+                  {tag.label}
                 </Link>
               ))}
             </div>
@@ -170,7 +171,7 @@ export default function HeroSection() {
 
           {/* Right — Floating UI Cards */}
           <div className="lg:col-span-5 hidden lg:flex flex-col items-end gap-4 pb-6">
-            {/* Rating card */}
+            {/* Stylist card */}
             <div
               className="glass-warm rounded-2xl px-5 py-4 flex items-center gap-3.5 animate-float"
               style={{ animationDelay: '0s' }}
@@ -178,33 +179,23 @@ export default function HeroSection() {
               <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 border-2 border-white/60">
                 <AppImage
                   src="https://images.unsplash.com/photo-1595475716260-0f2c35f5a40f"
-                  alt="Priya Sharma, satisfied salon customer smiling"
+                  alt="Smiling person at a salon"
                   width={40}
                   height={40}
                   className="object-cover w-full h-full"
                 />
               </div>
               <div>
-                <div className="flex items-center gap-1 mb-0.5">
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <svg key={s} width="12" height="12" viewBox="0 0 24 24" className="star-filled">
-                      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                    </svg>
-                  ))}
-                  <span
-                    className="text-sm font-700 text-foreground ml-1"
-                    style={{ fontWeight: 700 }}
-                  >
-                    4.9
-                  </span>
-                </div>
+                <p className="text-sm font-700 text-foreground mb-0.5" style={{ fontWeight: 700 }}>
+                  Choose your stylist
+                </p>
                 <p className="text-xs text-muted-foreground font-500" style={{ fontWeight: 500 }}>
-                  Priya · Andheri, Mumbai
+                  See each salon&apos;s team
                 </p>
               </div>
             </div>
 
-            {/* Available today card */}
+            {/* Time card */}
             <div
               className="glass-warm rounded-2xl px-5 py-4 flex items-center gap-3.5 animate-float-alt"
               style={{ animationDelay: '0.5s' }}
@@ -214,13 +205,13 @@ export default function HeroSection() {
               </div>
               <div>
                 <p className="text-sm font-700 text-foreground" style={{ fontWeight: 700 }}>
-                  Available today
+                  Pick a time that suits you
                 </p>
-                <p className="text-xs text-muted-foreground">3 slots open · from ₹299</p>
+                <p className="text-xs text-muted-foreground">Book in a few taps, no calls</p>
               </div>
             </div>
 
-            {/* Distance card */}
+            {/* Nearby card */}
             <div
               className="glass-warm rounded-2xl px-5 py-4 flex items-center gap-3.5 animate-float"
               style={{ animationDelay: '1s' }}
@@ -230,33 +221,33 @@ export default function HeroSection() {
               </div>
               <div>
                 <p className="text-sm font-700 text-foreground" style={{ fontWeight: 700 }}>
-                  1.2 km away
+                  Salons near you
                 </p>
-                <p className="text-xs text-muted-foreground">Glamour Studio · Bandra</p>
+                <p className="text-xs text-muted-foreground">Local studios, barbers &amp; spas</p>
               </div>
             </div>
 
-            {/* Stats pill */}
+            {/* Steps pill */}
             <div className="glass-dark-warm rounded-full px-5 py-2.5 flex items-center gap-4">
               <div className="text-center">
                 <p className="text-sm font-800 text-white" style={{ fontWeight: 800 }}>
-                  500+
+                  Discover
                 </p>
-                <p className="text-[10px] text-white/60 uppercase tracking-wide">Salons</p>
+                <p className="text-[10px] text-white/60 uppercase tracking-wide">Nearby</p>
               </div>
               <div className="w-px h-6 bg-white/20" />
               <div className="text-center">
                 <p className="text-sm font-800 text-white" style={{ fontWeight: 800 }}>
-                  12 Cities
+                  Choose
                 </p>
-                <p className="text-[10px] text-white/60 uppercase tracking-wide">Covered</p>
+                <p className="text-[10px] text-white/60 uppercase tracking-wide">Your stylist</p>
               </div>
               <div className="w-px h-6 bg-white/20" />
               <div className="text-center">
                 <p className="text-sm font-800 text-white" style={{ fontWeight: 800 }}>
-                  50K+
+                  Book
                 </p>
-                <p className="text-[10px] text-white/60 uppercase tracking-wide">Bookings</p>
+                <p className="text-[10px] text-white/60 uppercase tracking-wide">In the app</p>
               </div>
             </div>
           </div>

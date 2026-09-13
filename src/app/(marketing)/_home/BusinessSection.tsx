@@ -9,12 +9,12 @@ const benefits = [
   {
     icon: 'UserGroupIcon',
     title: 'Reach new customers',
-    desc: 'Get discovered by people actively searching for salons in your area.',
+    desc: 'Get discovered by people looking for salons in your area.',
   },
   {
     icon: 'CalendarDaysIcon',
     title: 'Accept online bookings',
-    desc: 'Fill your calendar automatically — no phone tag, no missed appointments.',
+    desc: 'Let customers book open slots — fewer calls and missed appointments.',
   },
   {
     icon: 'ClipboardDocumentListIcon',
@@ -68,14 +68,14 @@ export default function BusinessSection() {
                 className="object-cover"
               />
             </div>
-            {/* Floating stat card */}
+            {/* Floating pilot offer card */}
             <div className="absolute -bottom-5 -right-4 md:-right-6 glass-warm rounded-2xl p-4 shadow-card-hover">
-              <p className="text-xs text-muted-foreground mb-1">Avg. new bookings/month</p>
+              <p className="text-xs text-muted-foreground mb-1">Early pilot joining fee</p>
               <p className="text-2xl font-800 text-foreground" style={{ fontWeight: 800 }}>
-                +47
+                ₹0
               </p>
               <p className="text-xs text-success font-600" style={{ fontWeight: 600 }}>
-                ↑ after joining Sanwaro
+                ₹0 monthly fee during the pilot
               </p>
             </div>
           </div>
@@ -98,8 +98,8 @@ export default function BusinessSection() {
             </div>
 
             <p className="text-white/65 text-lg leading-relaxed reveal-on-scroll">
-              Join Sanwaro, showcase your services and let nearby customers book you online — no
-              calls, no hassle.
+              Join Sanwaro, showcase your services and let nearby customers book you through the app
+              — fewer calls, less hassle.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -122,8 +122,11 @@ export default function BusinessSection() {
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 reveal-on-scroll">
-              <Link href="/for-business" className="btn-primary px-7 py-3.5 text-sm text-center">
-                List your salon
+              <Link
+                href="/partner/register"
+                className="btn-primary px-7 py-3.5 text-sm text-center"
+              >
+                Join Sanwaro
               </Link>
               <Link
                 href="/for-business"

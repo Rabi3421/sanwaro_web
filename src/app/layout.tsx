@@ -24,15 +24,16 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
-  title: 'Sanwaro — Book Salons & Beauty Services Near You',
+  title: 'Sanwaro — Discover & Book Salons, Beauty and Grooming',
   description:
-    'Discover and book trusted salons, spas and grooming services near you in India. Browse photos, compare prices and book without calling.',
+    'Sanwaro is an app for discovering salons, beauty studios and grooming professionals in India — choose your service and stylist, and book without calling. Coming soon.',
   icons: {
     icon: [{ url: '/favicon.ico', type: 'image/x-icon' }],
   },
   openGraph: {
-    title: 'Sanwaro — Book Beauty Services Near You',
-    description: 'Discover trusted salons near you in India.',
+    title: 'Sanwaro — Discover. Choose. Book.',
+    description:
+      'The Sanwaro app for salons, beauty and grooming in India. Coming soon to iOS and Android.',
     images: [{ url: '/assets/images/app_logo.png', width: 1200, height: 630 }],
   },
 };

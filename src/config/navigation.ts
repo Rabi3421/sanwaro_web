@@ -24,7 +24,7 @@ export const ctaLinks = {
  * Routes that open with a full-bleed dark photo. The header stays transparent
  * over them until the page scrolls; every other route gets the solid header.
  */
-export const transparentHeaderRoutes = ['/', '/for-business'];
+export const transparentHeaderRoutes = ['/', '/for-business', '/services'];
 
 export interface FooterSection {
   title: string;

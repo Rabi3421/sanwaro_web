@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import Link from 'next/link';
 import AppImage from '@/components/ui/AppImage';
 import Icon from '@/components/ui/AppIcon';
 
@@ -46,21 +47,25 @@ export default function AppSection() {
             </div>
 
             <p className="text-muted-foreground text-lg leading-relaxed reveal-on-scroll">
-              Book appointments on the go, get reminders, track your stylist&apos;s availability and
-              manage everything from your phone.
+              Book appointments on the go, get reminders, choose your stylist and manage everything
+              from your phone.
             </p>
 
             <div className="flex flex-col gap-3 reveal-on-scroll">
               <p className="text-sm font-600 text-muted-foreground" style={{ fontWeight: 600 }}>
-                Available soon on
+                Launching soon on iOS and Android
               </p>
               <div className="flex flex-wrap gap-3">
-                {/* App Store */}
-                <button className="flex items-center gap-3 bg-foreground text-white px-5 py-3 rounded-xl hover:bg-foreground/85 transition-colors">
+                {/* App Store — not released yet, so this leads to /download rather than a store */}
+                <Link
+                  href="/download"
+                  aria-label="App Store — coming soon"
+                  className="flex items-center gap-3 bg-foreground text-white px-5 py-3 rounded-xl hover:bg-foreground/85 transition-colors"
+                >
                   <Icon name="DevicePhoneMobileIcon" size={22} className="text-white" />
                   <div className="text-left">
                     <p className="text-[10px] text-white/60 uppercase tracking-wide leading-none mb-0.5">
-                      Download on the
+                      Coming soon
                     </p>
                     <p
                       className="text-sm font-700 text-white leading-none"
@@ -69,13 +74,17 @@ export default function AppSection() {
                       App Store
                     </p>
                   </div>
-                </button>
-                {/* Google Play */}
-                <button className="flex items-center gap-3 bg-foreground text-white px-5 py-3 rounded-xl hover:bg-foreground/85 transition-colors">
+                </Link>
+                {/* Google Play — not released yet */}
+                <Link
+                  href="/download"
+                  aria-label="Google Play — coming soon"
+                  className="flex items-center gap-3 bg-foreground text-white px-5 py-3 rounded-xl hover:bg-foreground/85 transition-colors"
+                >
                   <Icon name="DevicePhoneMobileIcon" size={22} className="text-white" />
                   <div className="text-left">
                     <p className="text-[10px] text-white/60 uppercase tracking-wide leading-none mb-0.5">
-                      Get it on
+                      Coming soon
                     </p>
                     <p
                       className="text-sm font-700 text-white leading-none"
@@ -84,13 +93,13 @@ export default function AppSection() {
                       Google Play
                     </p>
                   </div>
-                </button>
+                </Link>
               </div>
             </div>
 
             {/* Mini features */}
             <div className="flex flex-wrap gap-4 reveal-on-scroll">
-              {['Instant booking', 'Smart reminders', 'Saved favourites', 'Booking history']?.map(
+              {['Easy booking', 'Smart reminders', 'Saved favourites', 'Booking history']?.map(
                 (f) => (
                   <div key={f} className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Icon name="CheckCircleIcon" size={16} className="text-success" />
@@ -125,21 +134,11 @@ export default function AppSection() {
                         Booking confirmed!
                       </p>
                       <p className="text-[10px] text-muted-foreground">
-                        Glamour Studio · Today, 3:00 PM
+                        Your salon · Today, 3:00 PM
                       </p>
                       <div className="mt-2 flex items-center gap-1">
-                        {[1, 2, 3, 4, 5]?.map((s) => (
-                          <svg
-                            key={s}
-                            width="9"
-                            height="9"
-                            viewBox="0 0 24 24"
-                            className="star-filled"
-                          >
-                            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                          </svg>
-                        ))}
-                        <span className="text-[10px] text-muted-foreground ml-1">4.9</span>
+                        <Icon name="BellIcon" size={10} className="text-primary" />
+                        <span className="text-[10px] text-muted-foreground ml-1">Reminder set</span>
                       </div>
                     </div>
                   </div>
