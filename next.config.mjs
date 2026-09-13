@@ -4,11 +4,16 @@ import { imageHosts } from './image-hosts.config.mjs';
 const nextConfig = {
   productionBrowserSourceMaps: true,
   distDir: process.env.DIST_DIR || '.next',
-  typescript: {
-    ignoreBuildErrors: true,
-  },
+  // TypeScript errors fail the build (the Rocket baseline type-checked cleanly).
   eslint: {
     ignoreDuringBuilds: true,
+  },
+  async redirects() {
+    return [
+      // The customer web marketplace was removed; discovery and booking live in the app.
+      { source: '/explore', destination: '/download', permanent: true },
+      { source: '/explore/:path*', destination: '/download', permanent: true },
+    ];
   },
   images: {
     remotePatterns: imageHosts,

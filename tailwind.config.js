@@ -18,6 +18,7 @@ module.exports = {
           foreground: 'var(--primary-foreground)',
           dark: 'var(--primary-dark)',
           soft: 'var(--primary-soft)',
+          deep: 'var(--primary-deep)',
         },
         secondary: {
           DEFAULT: 'var(--secondary)',
@@ -44,6 +45,49 @@ module.exports = {
         success: {
           DEFAULT: 'var(--success)',
           soft: 'var(--success-soft)',
+          foreground: 'var(--success-foreground)',
+        },
+        // Status tokens. Note: colours are CSS variables, so opacity modifiers
+        // like `bg-danger/20` are NOT generated — use the `soft` variants.
+        warning: {
+          DEFAULT: 'var(--warning)',
+          soft: 'var(--warning-soft)',
+          foreground: 'var(--warning-foreground)',
+        },
+        danger: {
+          DEFAULT: 'var(--danger)',
+          soft: 'var(--danger-soft)',
+          foreground: 'var(--danger-foreground)',
+        },
+        noshow: {
+          DEFAULT: 'var(--noshow)',
+          soft: 'var(--noshow-soft)',
+          foreground: 'var(--noshow-foreground)',
+        },
+        neutral: {
+          DEFAULT: 'var(--neutral)',
+          foreground: 'var(--neutral-foreground)',
+        },
+        staff: {
+          1: 'var(--staff-1)',
+          '1-soft': 'var(--staff-1-soft)',
+          2: 'var(--staff-2)',
+          '2-soft': 'var(--staff-2-soft)',
+          3: 'var(--staff-3)',
+          '3-soft': 'var(--staff-3-soft)',
+          4: 'var(--staff-4)',
+          '4-soft': 'var(--staff-4-soft)',
+          5: 'var(--staff-5)',
+          '5-soft': 'var(--staff-5-soft)',
+          6: 'var(--staff-6)',
+          '6-soft': 'var(--staff-6-soft)',
+        },
+        chart: {
+          1: 'var(--chart-1)',
+          2: 'var(--chart-2)',
+          3: 'var(--chart-3)',
+          4: 'var(--chart-4)',
+          5: 'var(--chart-5)',
         },
       },
       borderRadius: {
@@ -75,6 +119,10 @@ module.exports = {
         'float-alt': 'floatCardAlt 5s ease-in-out infinite',
         'pulse-gold': 'pulseGold 2s ease-in-out infinite',
         'fade-up': 'fadeUp 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+        'overlay-in': 'overlayIn 0.2s ease-out',
+        'drawer-in': 'drawerIn 0.32s cubic-bezier(0.16, 1, 0.3, 1)',
+        'sheet-up': 'sheetUp 0.32s cubic-bezier(0.16, 1, 0.3, 1)',
+        'modal-in': 'modalIn 0.24s cubic-bezier(0.16, 1, 0.3, 1)',
       },
       keyframes: {
         rotateBadge: {
@@ -96,6 +144,22 @@ module.exports = {
         fadeUp: {
           from: { opacity: '0', transform: 'translateY(24px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
+        },
+        overlayIn: {
+          from: { opacity: '0' },
+          to: { opacity: '1' },
+        },
+        drawerIn: {
+          from: { transform: 'translateX(100%)' },
+          to: { transform: 'translateX(0)' },
+        },
+        sheetUp: {
+          from: { transform: 'translateY(100%)' },
+          to: { transform: 'translateY(0)' },
+        },
+        modalIn: {
+          from: { opacity: '0', transform: 'translateY(8px) scale(0.98)' },
+          to: { opacity: '1', transform: 'translateY(0) scale(1)' },
         },
       },
     },

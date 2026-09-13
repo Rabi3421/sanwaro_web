@@ -28,6 +28,49 @@
   --gold: #D8A328;
   --success: #5A8A6A;
   --success-soft: #E8F3EC;
+
+  /* Status & feedback — added for the partner dashboard. Foreground tokens pass WCAG AA on their soft backgrounds. */
+  --primary-deep: #7A4429;
+  --success-foreground: #3D6A4C;
+  --warning: #C28A17;
+  --warning-soft: #FBF1DA;
+  --warning-foreground: #7A5A0E;
+  --danger: #B4483C;
+  --danger-soft: #F8E6E3;
+  --danger-foreground: #8E3328;
+  --noshow: #A9826F;
+  --noshow-soft: #F2E8E1;
+  --noshow-foreground: #7A5646;
+  --neutral: #978A7D;
+  --neutral-foreground: #5C5751;
+
+  /* Calendar staff accents — for dots, bars and soft card fills, not small text. */
+  --staff-1: #B56F4A;
+  --staff-1-soft: #F6E7DE;
+  --staff-2: #6F8F72;
+  --staff-2-soft: #E7EFE7;
+  --staff-3: #B98A22;
+  --staff-3-soft: #F8EED5;
+  --staff-4: #8C6A55;
+  --staff-4-soft: #EFE7E1;
+  --staff-5: #B06F7C;
+  --staff-5-soft: #F6E7EA;
+  --staff-6: #5E7880;
+  --staff-6-soft: #E4EBED;
+
+  /* Chart series */
+  --chart-1: #B56F4A;
+  --chart-2: #D8A328;
+  --chart-3: #6F8F72;
+  --chart-4: #8C6A55;
+  --chart-5: #E3C4AE;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [role='dialog'],
+  [data-overlay-scrim] {
+    animation: none !important;
+  }
 }
 
 @layer base {
