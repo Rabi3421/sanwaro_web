@@ -25,11 +25,10 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
   title: 'Sanwaro — Book Salons & Beauty Services Near You',
-  description: 'Discover and book trusted salons, spas and grooming services near you in India. Browse photos, compare prices and book without calling.',
+  description:
+    'Discover and book trusted salons, spas and grooming services near you in India. Browse photos, compare prices and book without calling.',
   icons: {
-    icon: [
-      { url: '/favicon.ico', type: 'image/x-icon' },
-    ],
+    icon: [{ url: '/favicon.ico', type: 'image/x-icon' }],
   },
   openGraph: {
     title: 'Sanwaro — Book Beauty Services Near You',
@@ -49,8 +48,13 @@ export default function RootLayout({
         {children}
 
         {/* TECH DEBT: Rocket runtime scripts, kept temporarily — verify and remove before production (docs/TECH_DEBT.md). */}
-        <script type="module" async src="https://static.rocket.new/rocket-web.js?_cfg=https%3A%2F%2Fsanwaro2208back.builtwithrocket.new&_be=https%3A%2F%2Fappanalytics.rocket.new&_v=0.1.20" />
-        <script type="module" defer src="https://static.rocket.new/rocket-shot.js?v=0.0.3" /></body>
+        <script
+          type="module"
+          async
+          src="https://static.rocket.new/rocket-web.js?_cfg=https%3A%2F%2Fsanwaro2208back.builtwithrocket.new&_be=https%3A%2F%2Fappanalytics.rocket.new&_v=0.1.20"
+        />
+        <script type="module" defer src="https://static.rocket.new/rocket-shot.js?v=0.0.3" />
+      </body>
     </html>
   );
 }

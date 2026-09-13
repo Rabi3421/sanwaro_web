@@ -65,7 +65,10 @@ export default function WhySanwaroSection() {
     <section ref={sectionRef} className="section-padding bg-background">
       <div className="max-w-7xl mx-auto px-5 md:px-8">
         <div className="text-center mb-14 reveal-on-scroll">
-          <span className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block" style={{ fontWeight: 700 }}>
+          <span
+            className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block"
+            style={{ fontWeight: 700 }}
+          >
             Why Sanwaro
           </span>
           <h2 className="font-display text-section-title text-foreground tracking-tight mb-3">
@@ -87,12 +90,18 @@ export default function WhySanwaroSection() {
                   <Icon name={r.icon as never} size={22} className="text-primary" />
                 </div>
                 <div className="text-right">
-                  <p className="text-xl font-800 text-primary" style={{ fontWeight: 800 }}>{r.stat}</p>
-                  <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{r.statLabel}</p>
+                  <p className="text-xl font-800 text-primary" style={{ fontWeight: 800 }}>
+                    {r.stat}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                    {r.statLabel}
+                  </p>
                 </div>
               </div>
               <div>
-                <h3 className="text-base font-700 text-foreground mb-2" style={{ fontWeight: 700 }}>{r.title}</h3>
+                <h3 className="text-base font-700 text-foreground mb-2" style={{ fontWeight: 700 }}>
+                  {r.title}
+                </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">{r.desc}</p>
               </div>
             </div>

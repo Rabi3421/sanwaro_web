@@ -27,7 +27,10 @@ export default function FinalCtaSection() {
     <section ref={sectionRef} className="py-20 md:py-28 bg-background">
       <div className="max-w-4xl mx-auto px-5 md:px-8 text-center">
         <div className="reveal-on-scroll">
-          <span className="text-xs font-700 uppercase tracking-widest text-primary mb-4 block" style={{ fontWeight: 700 }}>
+          <span
+            className="text-xs font-700 uppercase tracking-widest text-primary mb-4 block"
+            style={{ fontWeight: 700 }}
+          >
             Ready?
           </span>
         </div>
@@ -39,10 +42,16 @@ export default function FinalCtaSection() {
           Join thousands of people discovering and booking the best salons near them on Sanwaro.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 reveal-on-scroll">
-          <Link href="/explore" className="btn-primary px-8 py-4 text-base w-full sm:w-auto text-center">
+          <Link
+            href="/explore"
+            className="btn-primary px-8 py-4 text-base w-full sm:w-auto text-center"
+          >
             Find a Salon
           </Link>
-          <Link href="/for-business" className="btn-outline px-8 py-4 text-base w-full sm:w-auto text-center">
+          <Link
+            href="/for-business"
+            className="btn-outline px-8 py-4 text-base w-full sm:w-auto text-center"
+          >
             List Your Salon
           </Link>
         </div>

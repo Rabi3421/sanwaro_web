@@ -39,7 +39,10 @@ export default function PricingSection() {
     <section ref={sectionRef} id="join" className="section-padding bg-background">
       <div className="max-w-7xl mx-auto px-5 md:px-8">
         <div className="text-center mb-12 reveal-on-scroll">
-          <span className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block" style={{ fontWeight: 700 }}>
+          <span
+            className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block"
+            style={{ fontWeight: 700 }}
+          >
             Pricing
           </span>
           <h2 className="font-display text-section-title text-foreground tracking-tight mb-3">
@@ -55,24 +58,41 @@ export default function PricingSection() {
             {/* Top badge */}
             <div className="terracotta-gradient px-6 py-4 flex items-center justify-between">
               <div>
-                <p className="text-white/70 text-xs uppercase tracking-widest font-700" style={{ fontWeight: 700 }}>Early Partner Plan</p>
-                <p className="text-white text-sm font-500 mt-0.5" style={{ fontWeight: 500 }}>Pilot programme · Limited spots</p>
+                <p
+                  className="text-white/70 text-xs uppercase tracking-widest font-700"
+                  style={{ fontWeight: 700 }}
+                >
+                  Early Partner Plan
+                </p>
+                <p className="text-white text-sm font-500 mt-0.5" style={{ fontWeight: 500 }}>
+                  Pilot programme · Limited spots
+                </p>
               </div>
               <div className="bg-white/20 backdrop-blur-sm rounded-full px-3 py-1">
-                <p className="text-white text-xs font-700" style={{ fontWeight: 700 }}>🚀 Pilot</p>
+                <p className="text-white text-xs font-700" style={{ fontWeight: 700 }}>
+                  🚀 Pilot
+                </p>
               </div>
             </div>
 
             {/* Price */}
             <div className="px-8 py-8 border-b border-border">
               <div className="flex items-end gap-2 mb-2">
-                <span className="font-display text-6xl font-900 text-foreground" style={{ fontWeight: 900 }}>₹0</span>
+                <span
+                  className="font-display text-6xl font-900 text-foreground"
+                  style={{ fontWeight: 900 }}
+                >
+                  ₹0
+                </span>
                 <div className="pb-3">
                   <p className="text-sm text-muted-foreground">joining fee</p>
                   <p className="text-sm text-muted-foreground">₹0/month during pilot</p>
                 </div>
               </div>
-              <p className="text-sm text-success font-600 flex items-center gap-1.5" style={{ fontWeight: 600 }}>
+              <p
+                className="text-sm text-success font-600 flex items-center gap-1.5"
+                style={{ fontWeight: 600 }}
+              >
                 <Icon name="CheckCircleIcon" size={16} className="text-success" />
                 No credit card required
               </p>
@@ -80,7 +100,10 @@ export default function PricingSection() {
 
             {/* Features */}
             <div className="px-8 py-6">
-              <p className="text-xs font-700 uppercase tracking-widest text-muted-foreground mb-4" style={{ fontWeight: 700 }}>
+              <p
+                className="text-xs font-700 uppercase tracking-widest text-muted-foreground mb-4"
+                style={{ fontWeight: 700 }}
+              >
                 Everything included
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -95,10 +118,7 @@ export default function PricingSection() {
 
             {/* CTA */}
             <div className="px-8 pb-8">
-              <Link
-                href="#"
-                className="btn-primary w-full py-4 text-base text-center block"
-              >
+              <Link href="#" className="btn-primary w-full py-4 text-base text-center block">
                 Join the pilot
               </Link>
               <p className="text-xs text-muted-foreground text-center mt-3">

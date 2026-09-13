@@ -37,7 +37,9 @@ export default function SalonCard({
       className="relative group flex flex-col bg-card rounded-2xl border border-border overflow-hidden salon-card-offset shadow-card hover:shadow-card-hover transition-all duration-300 hover:-translate-y-1"
     >
       {/* Image */}
-      <div className={`relative overflow-hidden flex-shrink-0 ${variant === 'compact' ? 'h-44' : 'h-52 md:h-56'}`}>
+      <div
+        className={`relative overflow-hidden flex-shrink-0 ${variant === 'compact' ? 'h-44' : 'h-52 md:h-56'}`}
+      >
         <AppImage
           src={image}
           alt={imageAlt}
@@ -49,23 +51,33 @@ export default function SalonCard({
         <div
           className={`absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-700 ${
             isOpen
-              ? 'bg-success-soft text-success border border-success/20' :'bg-muted text-muted-foreground border border-border'
+              ? 'bg-success-soft text-success border border-success/20'
+              : 'bg-muted text-muted-foreground border border-border'
           }`}
           style={{ fontWeight: 700 }}
         >
-          <div className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-success animate-pulse' : 'bg-muted-foreground'}`} />
+          <div
+            className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-success animate-pulse' : 'bg-muted-foreground'}`}
+          />
           {isOpen ? 'Open now' : 'Closed'}
         </div>
         {/* Favorite */}
         <button className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/85 backdrop-blur-sm flex items-center justify-center hover:bg-white transition-colors border border-border/50">
-          <Icon name="HeartIcon" size={16} className="text-muted-foreground hover:text-primary transition-colors" />
+          <Icon
+            name="HeartIcon"
+            size={16}
+            className="text-muted-foreground hover:text-primary transition-colors"
+          />
         </button>
       </div>
 
       {/* Content */}
       <div className="p-4 flex flex-col gap-2.5 flex-1">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="text-card-title font-700 text-foreground leading-tight" style={{ fontWeight: 700 }}>
+          <h3
+            className="text-card-title font-700 text-foreground leading-tight"
+            style={{ fontWeight: 700 }}
+          >
             {name}
           </h3>
         </div>
@@ -85,7 +97,9 @@ export default function SalonCard({
               </svg>
             ))}
           </div>
-          <span className="text-xs font-700 text-foreground" style={{ fontWeight: 700 }}>{rating}</span>
+          <span className="text-xs font-700 text-foreground" style={{ fontWeight: 700 }}>
+            {rating}
+          </span>
           <span className="text-xs text-muted-foreground">({reviewCount} reviews)</span>
         </div>
 
@@ -100,7 +114,9 @@ export default function SalonCard({
         {/* Tags */}
         <div className="flex flex-wrap gap-1.5 mt-0.5">
           {tags.slice(0, 3).map((tag) => (
-            <span key={tag} className="tag-pill">{tag}</span>
+            <span key={tag} className="tag-pill">
+              {tag}
+            </span>
           ))}
         </div>
 
@@ -108,9 +124,14 @@ export default function SalonCard({
         <div className="flex items-center justify-between mt-auto pt-3 border-t border-border">
           <div>
             <span className="text-xs text-muted-foreground">Starting from</span>
-            <p className="text-sm font-700 text-foreground" style={{ fontWeight: 700 }}>₹{startingPrice}</p>
+            <p className="text-sm font-700 text-foreground" style={{ fontWeight: 700 }}>
+              ₹{startingPrice}
+            </p>
           </div>
-          <span className="text-xs font-700 text-primary flex items-center gap-1 group-hover:gap-2 transition-all" style={{ fontWeight: 700 }}>
+          <span
+            className="text-xs font-700 text-primary flex items-center gap-1 group-hover:gap-2 transition-all"
+            style={{ fontWeight: 700 }}
+          >
             Book now
             <Icon name="ArrowRightIcon" size={13} className="text-primary" />
           </span>

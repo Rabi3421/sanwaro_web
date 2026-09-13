@@ -4,10 +4,7 @@ import { imageHosts } from './image-hosts.config.mjs';
 const nextConfig = {
   productionBrowserSourceMaps: true,
   distDir: process.env.DIST_DIR || '.next',
-  // TypeScript errors fail the build (the Rocket baseline type-checked cleanly).
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
+  // TypeScript and ESLint errors both fail the build.
   async redirects() {
     return [
       // The customer web marketplace was removed; discovery and booking live in the app.

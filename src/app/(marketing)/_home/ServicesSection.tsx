@@ -6,7 +6,12 @@ import Icon from '@/components/ui/AppIcon';
 
 const services = [
   { icon: 'ScissorsIcon', label: 'Haircut', color: 'bg-primary-soft', iconColor: 'text-primary' },
-  { icon: 'SparklesIcon', label: 'Hair Styling', color: 'bg-cream', iconColor: 'text-primary-dark' },
+  {
+    icon: 'SparklesIcon',
+    label: 'Hair Styling',
+    color: 'bg-cream',
+    iconColor: 'text-primary-dark',
+  },
   { icon: 'UserIcon', label: 'Beard', color: 'bg-muted', iconColor: 'text-foreground' },
   { icon: 'FaceSmileIcon', label: 'Facial', color: 'bg-primary-soft', iconColor: 'text-primary' },
   { icon: 'HandRaisedIcon', label: 'Nails', color: 'bg-cream', iconColor: 'text-primary-dark' },
@@ -39,7 +44,10 @@ export default function ServicesSection() {
     <section ref={sectionRef} id="services" className="section-padding bg-background grid-lines-bg">
       <div className="max-w-7xl mx-auto px-5 md:px-8">
         <div className="text-center mb-12 reveal-on-scroll">
-          <span className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block" style={{ fontWeight: 700 }}>
+          <span
+            className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block"
+            style={{ fontWeight: 700 }}
+          >
             Browse by category
           </span>
           <h2 className="font-display text-section-title text-foreground tracking-tight">
@@ -59,7 +67,10 @@ export default function ServicesSection() {
               >
                 <Icon name={service.icon as never} size={24} className={service.iconColor} />
               </div>
-              <span className="text-xs md:text-sm font-600 text-foreground/80 group-hover:text-primary transition-colors text-center" style={{ fontWeight: 600 }}>
+              <span
+                className="text-xs md:text-sm font-600 text-foreground/80 group-hover:text-primary transition-colors text-center"
+                style={{ fontWeight: 600 }}
+              >
                 {service.label}
               </span>
             </Link>

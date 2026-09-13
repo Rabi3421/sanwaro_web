@@ -10,7 +10,7 @@ const faqs = [
   },
   {
     q: 'Is there really no fee during the pilot?',
-    a: 'Yes. During our pilot phase, joining and using Sanwaro is completely free. We\'re focused on building the best product for salons and customers first. We\'ll give you advance notice before any paid plans are introduced.',
+    a: "Yes. During our pilot phase, joining and using Sanwaro is completely free. We're focused on building the best product for salons and customers first. We'll give you advance notice before any paid plans are introduced.",
   },
   {
     q: 'Do I need technical knowledge to use Sanwaro?',
@@ -21,12 +21,12 @@ const faqs = [
     a: 'Absolutely. You set your working hours, services, staff and availability. Customers can only book in slots you make available. You can block time, add breaks and update your schedule at any time.',
   },
   {
-    q: 'What happens if a customer doesn\'t show up?',
-    a: 'We send automated reminders to customers before their appointment. We\'re also building a no-show protection system for the future. For now, you can manage cancellations directly from your dashboard.',
+    q: "What happens if a customer doesn't show up?",
+    a: "We send automated reminders to customers before their appointment. We're also building a no-show protection system for the future. For now, you can manage cancellations directly from your dashboard.",
   },
   {
     q: 'Which cities is Sanwaro available in?',
-    a: 'We\'re starting with Mumbai, Delhi, Bengaluru, Pune, Hyderabad, Chennai, Kolkata and a few more cities. If your city isn\'t listed, register anyway — we\'ll notify you when we expand.',
+    a: "We're starting with Mumbai, Delhi, Bengaluru, Pune, Hyderabad, Chennai, Kolkata and a few more cities. If your city isn't listed, register anyway — we'll notify you when we expand.",
   },
 ];
 
@@ -55,7 +55,10 @@ export default function BusinessFaqSection() {
     <section ref={sectionRef} className="section-padding bg-cream">
       <div className="max-w-3xl mx-auto px-5 md:px-8">
         <div className="text-center mb-12 reveal-on-scroll">
-          <span className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block" style={{ fontWeight: 700 }}>
+          <span
+            className="text-xs font-700 uppercase tracking-widest text-primary mb-3 block"
+            style={{ fontWeight: 700 }}
+          >
             FAQ
           </span>
           <h2 className="font-display text-section-title text-foreground tracking-tight">
@@ -74,8 +77,12 @@ export default function BusinessFaqSection() {
                 onClick={() => setOpenIndex(openIndex === i ? null : i)}
                 aria-expanded={openIndex === i}
               >
-                <span className="text-sm font-600 text-foreground" style={{ fontWeight: 600 }}>{faq?.q}</span>
-                <div className={`flex-shrink-0 transition-transform duration-200 ${openIndex === i ? 'rotate-180' : ''}`}>
+                <span className="text-sm font-600 text-foreground" style={{ fontWeight: 600 }}>
+                  {faq?.q}
+                </span>
+                <div
+                  className={`flex-shrink-0 transition-transform duration-200 ${openIndex === i ? 'rotate-180' : ''}`}
+                >
                   <Icon name="ChevronDownIcon" size={18} className="text-muted-foreground" />
                 </div>
               </button>
