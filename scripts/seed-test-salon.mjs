@@ -39,8 +39,13 @@ try {
       ['+919000000006', 'Priya Reception', 'RECEPTION'],
     ]) {
       const [m] = await sql`insert into users (phone, name) values (${phone}, ${name}) returning id`;
-      await sql`insert into salon_members (salon_id, user_id, role, display_name, commission_pct, serves_customers)
-                values (${s.id}, ${m.id}, ${role}, ${name}, ${role === 'STAFF' ? 40 : 0}, ${role === 'STAFF'})`;
+      const salary = role === 'STAFF' ? 0 : 12000;
+      await sql`insert into salon_members (salon_id, user_id, role, display_name, commission_pct, serves_customers,
+                                           pay_type, monthly_salary)
+                values (${s.id}, ${m.id}, ${role}, ${name}, ${role === 'STAFF' ? 40 : 0}, ${role === 'STAFF'},
+                        ${role === 'STAFF' ? 'COMMISSION' : 'SALARY'}, ${salary})`;
+      await sql`insert into staff_salary_history (salon_id, staff_id, effective_month, monthly_salary)
+                values (${s.id}, ${m.id}, date_trunc('month', now() at time zone 'Asia/Kolkata')::date, ${salary})`;
     }
   }
   console.log('seeded Test Hair Studio');

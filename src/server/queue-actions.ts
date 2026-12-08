@@ -100,8 +100,7 @@ export async function createBillAction(input: {
   const id = typeof input?.appointmentId === 'string' ? input.appointmentId : '';
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: 'This visit was not found.' };
   if (a.role === 'STAFF') {
-    const [mine] =
-      await sql`select 1 from appointments where id = ${id}::uuid
+    const [mine] = await sql`select 1 from appointments where id = ${id}::uuid
                              and salon_id = ${a.salonId} and staff_id = ${a.userId}`;
     if (!mine) return { ok: false, error: 'You can only bill your own customers.' };
   }

@@ -89,6 +89,7 @@ export const partnerNavGroups: PartnerNavGroup[] = [
       { label: 'Bookings', href: '/partner/dashboard/bookings', icon: 'ClipboardDocumentListIcon' },
       { label: 'Services', href: '/partner/dashboard/services', icon: 'ScissorsIcon' },
       { label: 'Staff', href: '/partner/dashboard/staff', icon: 'UserGroupIcon' },
+      { label: 'Staff pay', href: '/partner/dashboard/pay', icon: 'BanknotesIcon' },
       { label: 'Customers', href: '/partner/dashboard/customers', icon: 'UsersIcon' },
       { label: 'Reviews', href: '/partner/dashboard/reviews', icon: 'StarIcon' },
       { label: 'Analytics', href: '/partner/dashboard/analytics', icon: 'ChartBarIcon' },

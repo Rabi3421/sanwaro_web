@@ -7,6 +7,7 @@ import { appUrl, sendSms } from './notify';
 import { audit } from './audit';
 
 export type StaffRole = 'RECEPTION' | 'STAFF';
+import type { PayType } from '@/lib/pay';
 
 export interface StaffMember {
   userId: string;
@@ -14,6 +15,8 @@ export interface StaffMember {
   phone: string;
   role: StaffRole;
   commissionPct: number;
+  payType: PayType;
+  monthlySalary: number;
   staffCode: string | null;
   hasPin: boolean;
   active: boolean;
@@ -22,17 +25,49 @@ export interface StaffMember {
   addedAt: Date;
 }
 
-export const staffInput = z.object({
+const staffFields = z.object({
   name: z.string().trim().min(2, 'Enter their name').max(60),
   phone: z.string().trim().min(1, 'Enter their mobile number'),
   role: z.enum(['RECEPTION', 'STAFF'], { message: 'Pick a role' }),
+  payType: z.enum(['COMMISSION', 'SALARY', 'SALARY_PLUS_COMMISSION'], {
+    message: 'Pick how they are paid',
+  }),
   commissionPct: z
     .number({ message: 'Enter a number from 0 to 100' })
     .min(0, 'Enter a number from 0 to 100')
     .max(100, 'Enter a number from 0 to 100'),
+  monthlySalary: z
+    .number({ message: 'Enter the monthly salary' })
+    .int('Whole rupees only')
+    .min(0, 'Enter the monthly salary')
+    .max(1000000, 'That looks too high'),
 });
 
-export const staffUpdate = staffInput.pick({ name: true, role: true, commissionPct: true });
+type PayFields = Pick<z.infer<typeof staffFields>, 'payType' | 'commissionPct' | 'monthlySalary'>;
+
+/** The pay type decides which numbers count; the other one is stored as 0. */
+function checkPay<T extends PayFields>(d: T, ctx: z.RefinementCtx): T {
+  const salaried = d.payType !== 'COMMISSION';
+  const commissioned = d.payType !== 'SALARY';
+  if (salaried && d.monthlySalary <= 0)
+    ctx.addIssue({ code: 'custom', path: ['monthlySalary'], message: 'Enter the monthly salary' });
+  if (commissioned && d.commissionPct <= 0)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['commissionPct'],
+      message: 'Enter a commission from 1 to 100',
+    });
+  return {
+    ...d,
+    monthlySalary: salaried ? d.monthlySalary : 0,
+    commissionPct: commissioned ? d.commissionPct : 0,
+  };
+}
+
+export const staffInput = staffFields.transform(checkPay);
+export const staffUpdate = staffFields
+  .pick({ name: true, role: true, payType: true, commissionPct: true, monthlySalary: true })
+  .transform(checkPay);
 
 export type StaffResult<T = object> =
   ({ ok: true } & T) | { ok: false; error?: string; fieldErrors?: Record<string, string> };
@@ -46,7 +81,8 @@ export interface BackupLogin {
 export async function listStaff(salonId: string): Promise<StaffMember[]> {
   return sql<StaffMember[]>`
     select m.user_id as "userId", coalesce(m.display_name, u.name, 'Staff') as name, u.phone,
-           m.role, m.commission_pct::float8 as "commissionPct", m.staff_code as "staffCode",
+           m.role, m.commission_pct::float8 as "commissionPct",
+           m.pay_type as "payType", m.monthly_salary as "monthlySalary", m.staff_code as "staffCode",
            (m.pin_hash is not null) as "hasPin", m.active, m.removed_at as "removedAt",
            u.last_login_at as "lastLoginAt", m.created_at as "addedAt"
     from salon_members m join users u on u.id = m.user_id
@@ -126,14 +162,18 @@ export async function addStaff(
     // Re-hiring someone keeps their old history and staff ID.
     await sql`
       update salon_members set role = ${d.role}, display_name = ${d.name}, commission_pct = ${d.commissionPct},
+        pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int,
         serves_customers = ${d.role === 'STAFF'},
         active = true, removed_at = null, updated_at = now()
       where salon_id = ${salonId} and user_id = ${user.id}`;
   } else {
     await sql`
-      insert into salon_members (salon_id, user_id, role, display_name, commission_pct, serves_customers)
-      values (${salonId}, ${user.id}, ${d.role}, ${d.name}, ${d.commissionPct}, ${d.role === 'STAFF'})`;
+      insert into salon_members (salon_id, user_id, role, display_name, commission_pct, pay_type,
+                                 monthly_salary, serves_customers)
+      values (${salonId}, ${user.id}, ${d.role}, ${d.name}, ${d.commissionPct}, ${d.payType},
+              ${d.monthlySalary}::int, ${d.role === 'STAFF'})`;
   }
+  await recordSalary(salonId, user.id, d.monthlySalary, actorId);
   const backup = await issueBackupLogin(salonId, user.id);
 
   await audit({
@@ -142,7 +182,12 @@ export async function addStaff(
     targetType: 'user',
     targetId: user.id,
     salonId,
-    meta: { role: d.role, commissionPct: d.commissionPct },
+    meta: {
+      role: d.role,
+      payType: d.payType,
+      commissionPct: d.commissionPct,
+      monthlySalary: d.monthlySalary,
+    },
   });
   const [salon] = await sql<{ name: string }[]>`select name from salons where id = ${salonId}`;
   await sendSms(
@@ -163,10 +208,12 @@ export async function updateStaff(
   const d = parsed.data;
   const rows = await sql`
     update salon_members set display_name = ${d.name}, role = ${d.role}, commission_pct = ${d.commissionPct},
+      pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int,
       serves_customers = ${d.role === 'STAFF'}, updated_at = now()
     where salon_id = ${salonId} and user_id = ${userId} and role <> 'OWNER' and removed_at is null
     returning user_id`;
   if (!rows.length) return { ok: false, error: 'This staff member was not found.' };
+  await recordSalary(salonId, userId, d.monthlySalary, actorId);
   await audit({
     actorId,
     action: 'staff.updated',
@@ -210,6 +257,16 @@ export async function removeStaff(
   if (!rows.length) return { ok: false, error: 'This staff member was not found.' };
   await audit({ actorId, action: 'staff.removed', targetType: 'user', targetId: userId, salonId });
   return { ok: true };
+}
+
+/** The salary applies from the current month on; earlier months keep what was set then. */
+async function recordSalary(salonId: string, userId: string, salary: number, actorId: string) {
+  await sql`
+    insert into staff_salary_history (salon_id, staff_id, effective_month, monthly_salary, created_by)
+    values (${salonId}, ${userId}, date_trunc('month', now() at time zone 'Asia/Kolkata')::date,
+            ${salary}::int, ${actorId})
+    on conflict (salon_id, staff_id, effective_month)
+    do update set monthly_salary = excluded.monthly_salary, created_by = excluded.created_by, created_at = now()`;
 }
 
 function toFieldErrors(err: z.ZodError) {

@@ -4,12 +4,7 @@ import Icon from '@/components/ui/AppIcon';
 import { cn } from '@/lib/cn';
 
 export type ButtonVariant =
-  | 'primary'
-  | 'outline'
-  | 'secondary'
-  | 'ghost'
-  | 'ghost-white'
-  | 'danger';
+  'primary' | 'outline' | 'secondary' | 'ghost' | 'ghost-white' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const variantClasses: Record<ButtonVariant, string> = {

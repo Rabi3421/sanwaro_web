@@ -12,6 +12,8 @@ const labels: Record<string, string> = {
   'application.rejected': 'rejected an application',
   'application.changes_requested': 'asked for changes on an application',
   'admin.created': 'was made an admin',
+  'pay.recorded': 'recorded a staff payment',
+  'pay.voided': 'voided a staff payment',
 };
 
 export function describeAction(action: string): string {

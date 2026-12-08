@@ -12,6 +12,7 @@ import Modal from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Field';
 import { cn } from '@/lib/cn';
 import { timeAgo } from '@/lib/datetime';
+import { PAY_TYPES, payLabel, type PayType } from '@/lib/pay';
 import type { StaffColorIndex } from '@/types/partner';
 import { addStaffAction, removeStaffAction, resetPinAction, updateStaffAction } from './actions';
 
@@ -23,6 +24,8 @@ export interface StaffRow {
   phone: string;
   role: Role;
   commissionPct: number;
+  payType: PayType;
+  monthlySalary: number;
   staffCode: string | null;
   hasPin: boolean;
   removed: boolean;
@@ -132,10 +135,7 @@ export default function StaffManager({
                   <Badge tone={s.role === 'STAFF' ? 'primary' : 'neutral'}>
                     {roleLabel(s.role)}
                   </Badge>
-                  <span className="w-28 text-muted-foreground">
-                    <span className="font-semibold text-foreground">{s.commissionPct}%</span>{' '}
-                    commission
-                  </span>
+                  <span className="w-44 font-semibold text-foreground">{payLabel(s)}</span>
                   <span
                     className="w-24 font-mono text-xs text-muted-foreground"
                     title="Backup Staff ID"
@@ -296,7 +296,23 @@ function StaffForm({
   const [name, setName] = useState(member?.name ?? '');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>(member?.role ?? 'STAFF');
-  const [commission, setCommission] = useState(member ? String(member.commissionPct) : '30');
+  const [payType, setPayType] = useState<PayType>(member?.payType ?? 'COMMISSION');
+  const [commission, setCommission] = useState(
+    member && member.commissionPct > 0 ? String(member.commissionPct) : '30'
+  );
+  const [salary, setSalary] = useState(
+    member && member.monthlySalary > 0 ? String(member.monthlySalary) : ''
+  );
+  const pickRole = (r: Role) => {
+    setRole(r);
+    // Reception is usually salaried; only nudge the default while adding.
+    if (isNew) setPayType(r === 'RECEPTION' ? 'SALARY' : 'COMMISSION');
+  };
+  const rateChanged =
+    !isNew &&
+    (payType !== member.payType ||
+      (payType !== 'SALARY' && Number(commission) !== member.commissionPct) ||
+      (payType !== 'COMMISSION' && Number(salary) !== member.monthlySalary));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -308,7 +324,10 @@ function StaffForm({
       const values = {
         name,
         role,
-        commissionPct: commission.trim() === '' ? NaN : Number(commission),
+        payType,
+        commissionPct:
+          payType === 'SALARY' ? 0 : commission.trim() === '' ? NaN : Number(commission),
+        monthlySalary: payType === 'COMMISSION' ? 0 : salary.trim() === '' ? NaN : Number(salary),
       };
       if (isNew) {
         const res = await addStaffAction({ ...values, phone });
@@ -392,7 +411,7 @@ function StaffForm({
                 key={r.value}
                 type="button"
                 aria-pressed={role === r.value}
-                onClick={() => setRole(r.value)}
+                onClick={() => pickRole(r.value)}
                 className={cn(
                   'rounded-2xl border p-3 text-left transition-colors',
                   role === r.value
@@ -409,15 +428,59 @@ function StaffForm({
             ))}
           </div>
         </fieldset>
-        <Input
-          label="Commission (%)"
-          inputMode="decimal"
-          value={commission}
-          onChange={(e) => setCommission(e.target.value.replace(/[^\d.]/g, ''))}
-          error={errors.commissionPct}
-          hint="Their share of each bill they serve. Use 0 for fixed salary."
-          containerClassName="max-w-[220px]"
-        />
+        <fieldset>
+          <legend className="text-sm font-semibold text-foreground">How are they paid?</legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            {PAY_TYPES.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                aria-pressed={payType === p.value}
+                onClick={() => setPayType(p.value)}
+                className={cn(
+                  'rounded-2xl border p-3 text-left transition-colors',
+                  payType === p.value
+                    ? 'border-primary bg-primary-soft'
+                    : 'border-border hover:border-primary'
+                )}
+              >
+                <span className="block text-sm font-bold text-foreground">{p.label}</span>
+                <span className="mt-1 block text-xs text-muted-foreground">{p.text}</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="flex flex-wrap gap-4">
+          {payType !== 'COMMISSION' && (
+            <Input
+              label="Monthly salary (₹)"
+              inputMode="numeric"
+              placeholder="12000"
+              value={salary}
+              onChange={(e) => setSalary(e.target.value.replace(/\D/g, ''))}
+              error={errors.monthlySalary}
+              hint="Paid for the days they’re on the team."
+              containerClassName="w-[220px]"
+            />
+          )}
+          {payType !== 'SALARY' && (
+            <Input
+              label="Commission (%)"
+              inputMode="decimal"
+              value={commission}
+              onChange={(e) => setCommission(e.target.value.replace(/[^\d.]/g, ''))}
+              error={errors.commissionPct}
+              hint="Their share of each bill they serve."
+              containerClassName="w-[220px]"
+            />
+          )}
+        </div>
+        {rateChanged && (
+          <p className="flex gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+            <Icon name="InformationCircleIcon" size={18} className="flex-shrink-0" />
+            Bills already made keep the old commission. A new salary counts from this month.
+          </p>
+        )}
         {error && (
           <p
             role="alert"

@@ -13,6 +13,8 @@ try {
              or target_id in (select id::text from salon_applications where applicant_user_id = any(${ids}::uuid[]))
              or target_id = any(${ids}::text[]) or (target_type = 'login' and target_id like '%@sanwaro.test')`;
     await tx`delete from salon_applications where applicant_user_id = any(${ids}::uuid[])`;
+    await tx`delete from staff_payouts where salon_id = any(${salons}::uuid[])`;
+    await tx`delete from staff_salary_history where salon_id = any(${salons}::uuid[])`;
     await tx`delete from staff_earnings where salon_id = any(${salons}::uuid[])`;
     await tx`delete from bills where salon_id = any(${salons}::uuid[])`;
     await tx`delete from appointment_services where appointment_id in

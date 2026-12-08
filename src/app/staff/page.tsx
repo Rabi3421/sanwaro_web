@@ -23,6 +23,9 @@ export default async function StaffHome() {
         >
           <Image src="/assets/brand/logo-terracotta.png" alt="Sanwaro" width={110} height={31} />
           <div className="flex items-center gap-4 text-sm">
+            <Link href="/staff/pay" className="font-semibold text-primary">
+              My pay
+            </Link>
             {memberships.length > 1 && (
               <Link href="/choose" className="font-semibold text-primary">
                 Switch

@@ -18,6 +18,8 @@ export default async function StaffPage() {
         phone: formatPhone(s.phone),
         role: s.role,
         commissionPct: s.commissionPct,
+        payType: s.payType,
+        monthlySalary: s.monthlySalary,
         staffCode: s.staffCode,
         hasPin: s.hasPin,
         removed: !!s.removedAt,
