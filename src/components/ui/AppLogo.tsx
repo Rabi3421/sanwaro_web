@@ -13,7 +13,7 @@ interface AppLogoProps {
 }
 
 const AppLogo = memo(function AppLogo({
-  src = '/assets/images/app_logo.png',
+  src = '/assets/brand/mark-terracotta.png',
   iconName = 'SparklesIcon',
   size = 64,
   className = '',
@@ -33,7 +33,7 @@ const AppLogo = memo(function AppLogo({
       {src ? (
         <AppImage
           src={src}
-          alt="Logo"
+          alt="Sanwaro"
           width={size}
           height={size}
           className="flex-shrink-0"

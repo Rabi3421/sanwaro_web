@@ -28,13 +28,32 @@ export const metadata: Metadata = {
   description:
     'Sanwaro is an app for discovering salons, beauty studios and grooming professionals in India — choose your service and stylist, and book without calling. Coming soon.',
   icons: {
-    icon: [{ url: '/favicon.ico', type: 'image/x-icon' }],
+    icon: [
+      { url: '/favicon.ico', sizes: '16x16 32x32 48x48', type: 'image/x-icon' },
+      { url: '/assets/brand/favicon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/assets/brand/favicon-16.png', sizes: '16x16', type: 'image/png' },
+    ],
+    apple: [{ url: '/assets/brand/apple-touch-icon.png', sizes: '180x180' }],
   },
+  manifest: '/site.webmanifest',
   openGraph: {
     title: 'Sanwaro — Discover. Choose. Book.',
     description:
       'The Sanwaro app for salons, beauty and grooming in India. Coming soon to iOS and Android.',
-    images: [{ url: '/assets/images/app_logo.png', width: 1200, height: 630 }],
+    images: [
+      {
+        url: '/assets/brand/social-card.png',
+        width: 1200,
+        height: 630,
+        alt: 'Sanwaro — Discover. Choose. Book.',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Sanwaro — Discover. Choose. Book.',
+    description: 'Discover salons, beauty and grooming. Coming soon in Odisha.',
+    images: ['/assets/brand/social-card.png'],
   },
 };
 

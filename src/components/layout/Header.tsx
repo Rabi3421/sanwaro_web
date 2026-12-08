@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import AppLogo from '@/components/ui/AppLogo';
+import Image from 'next/image';
 import Icon from '@/components/ui/AppIcon';
 import { ctaLinks, publicNav, transparentHeaderRoutes } from '@/config/navigation';
 
@@ -48,15 +48,15 @@ export default function Header() {
         <div className="max-w-7xl mx-auto px-5 md:px-8 h-16 md:h-18 flex items-center justify-between gap-6">
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2.5 flex-shrink-0">
-            <AppLogo size={34} />
-            <span
-              className={`font-display font-700 text-xl tracking-tight transition-colors ${
-                isLight ? 'text-foreground' : 'text-white'
-              }`}
-              style={{ fontWeight: 700 }}
-            >
-              Sanwaro
-            </span>
+            <Image
+              src={isLight ? '/assets/brand/logo-terracotta.png' : '/assets/brand/logo-cream.png'}
+              alt="Sanwaro"
+              width={1600}
+              height={446}
+              sizes="144px"
+              className="h-auto w-36"
+              priority
+            />
           </Link>
 
           {/* Center Nav */}

@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import AppLogo from '@/components/ui/AppLogo';
+import Image from 'next/image';
 import { footerSections } from '@/config/navigation';
 import { appStoreLinks, siteConfig, socialLinks } from '@/config/site';
 
@@ -61,13 +61,14 @@ export default function Footer() {
           {/* Brand column */}
           <div className="col-span-2 md:col-span-4 lg:col-span-2 flex flex-col gap-4 max-w-xs">
             <Link href="/" className="flex items-center gap-2.5">
-              <AppLogo size={32} />
-              <span
-                className="font-display font-700 text-lg text-foreground"
-                style={{ fontWeight: 700 }}
-              >
-                {siteConfig.name}
-              </span>
+              <Image
+                src="/assets/brand/logo-terracotta.png"
+                alt="Sanwaro"
+                width={1600}
+                height={446}
+                sizes="144px"
+                className="h-auto w-36"
+              />
             </Link>
             <p className="text-sm text-muted-foreground leading-relaxed">
               {siteConfig.description}
