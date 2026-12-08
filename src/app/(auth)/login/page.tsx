@@ -13,7 +13,7 @@ export default async function LoginPage({
 }) {
   const { next, method } = await searchParams;
   const user = await getCurrentUser();
-  if (user) redirect(await landingPath(user, next));
+  if (user) redirect(await landingPath(user, next, { rememberSalon: false }));
 
   return (
     <>

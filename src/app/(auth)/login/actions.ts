@@ -138,5 +138,13 @@ async function getCurrentUserAfterLogin(userId: string) {
   >`
     select id, name, phone, email, platform_role as "platformRole", (password_hash is not null) as "hasPassword"
     from users where id = ${userId}`;
-  return { ...u, sessionId: '', sessionMethod: 'otp' as const };
+  return {
+    ...u,
+    sessionId: '',
+    sessionMethod: 'otp' as const,
+    totpEnabled: false,
+    mfaVerified: false,
+    viewAsSalonId: null,
+    viewAsUntil: null,
+  };
 }

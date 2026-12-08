@@ -1,6 +1,7 @@
 // Creates (or promotes) a Sanwaro super admin or executive and prints a one-time
 // link to set their password.
-//   npm run admin:create -- --phone 98765xxxxx --name "Your Name" --email you@example.com [--role EXECUTIVE]
+//   npm run admin:create -- --phone 98765xxxxx --name "Your Name" --email you@example.com [--role EXECUTIVE] [--reset-2fa]
+// --reset-2fa clears two-step sign-in (lost phone and recovery codes); it is set up again on next sign-in.
 import { createHash, randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import postgres from 'postgres';
@@ -11,6 +12,7 @@ const { values } = parseArgs({
     name: { type: 'string' },
     email: { type: 'string' },
     role: { type: 'string', default: 'SUPER_ADMIN' },
+    'reset-2fa': { type: 'boolean', default: false },
   },
 });
 
@@ -38,6 +40,16 @@ try {
     on conflict (phone) do update set name = excluded.name, email = excluded.email,
       platform_role = excluded.platform_role, status = 'ACTIVE', updated_at = now()
     returning id, password_hash`;
+
+  if (values['reset-2fa']) {
+    await sql`update users set totp_secret = null, totp_pending_secret = null, totp_enabled_at = null,
+                totp_last_step = null where id = ${user.id}`;
+    await sql`delete from recovery_codes where user_id = ${user.id}`;
+    await sql`delete from sessions where user_id = ${user.id}`;
+    await sql`insert into audit_log (actor_id, action, target_type, target_id, meta)
+              values (null, 'auth.2fa_reset', 'user', ${user.id}, ${sql.json({ via: 'cli' })})`;
+    console.log('Two-step sign-in was reset. Set it up again on your next sign-in.');
+  }
 
   await sql`insert into audit_log (actor_id, action, target_type, target_id, meta)
             values (null, 'admin.created', 'user', ${user.id}, ${sql.json({ role: values.role, via: 'cli' })})`;

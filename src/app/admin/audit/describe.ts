@@ -21,6 +21,21 @@ const labels: Record<string, string> = {
   'service.deleted': 'deleted a service',
   'salon.updated': 'updated the salon profile',
   'customer.updated': 'updated a customer',
+  'salon.suspended': 'suspended a salon',
+  'salon.reactivated': 'reactivated a salon',
+  'user.suspended': 'suspended an account',
+  'user.reactivated': 'reactivated an account',
+  'user.signed_out': 'signed an account out everywhere',
+  'admin.executive_added': 'made someone an executive',
+  'admin.executive_removed': 'removed executive access',
+  'admin.view_as_started': 'started viewing a salon as its owner',
+  'admin.view_as_ended': 'stopped viewing a salon',
+  'auth.2fa_enabled': 'turned on two-step sign-in',
+  'auth.2fa_passed': 'passed two-step sign-in',
+  'auth.2fa_failed': 'entered a wrong two-step code',
+  'auth.2fa_recovery_used': 'used a recovery code',
+  'auth.2fa_codes_renewed': 'made new recovery codes',
+  'auth.2fa_reset': 'reset someone’s two-step sign-in',
 };
 
 export function describeAction(action: string): string {

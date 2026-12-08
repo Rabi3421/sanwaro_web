@@ -51,10 +51,10 @@ export default async function AdminOverview() {
       highlight: stats.waiting > 0,
     },
     { label: 'Asked for changes', value: stats.changes, href: '/admin/applications?tab=changes' },
-    { label: 'Live salons', value: stats.live },
-    { label: 'Suspended salons', value: stats.suspended },
-    { label: 'Accounts', value: stats.users },
-    { label: 'Staff & reception', value: stats.members },
+    { label: 'Live salons', value: stats.live, href: '/admin/salons' },
+    { label: 'Suspended salons', value: stats.suspended, href: '/admin/salons?status=suspended' },
+    { label: 'Accounts', value: stats.users, href: '/admin/users' },
+    { label: 'Staff & reception', value: stats.members, href: '/admin/users?kind=team' },
   ];
 
   return (

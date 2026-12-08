@@ -13,7 +13,10 @@ const items = [
     icon: 'InboxStackIcon',
     superOnly: false,
   },
+  { href: '/admin/salons', label: 'Salons', icon: 'BuildingStorefrontIcon', superOnly: true },
+  { href: '/admin/users', label: 'Accounts', icon: 'UsersIcon', superOnly: true },
   { href: '/admin/audit', label: 'Audit log', icon: 'ClipboardDocumentListIcon', superOnly: true },
+  { href: '/admin/security', label: 'Security', icon: 'LockClosedIcon', superOnly: false },
 ];
 
 export default function AdminNav({ isSuper }: { isSuper: boolean }) {

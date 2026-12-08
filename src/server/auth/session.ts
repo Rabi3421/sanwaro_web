@@ -20,6 +20,13 @@ export interface SessionUser {
   hasPassword: boolean;
   sessionId: string;
   sessionMethod: SessionMethod;
+  /** Two-step sign-in is set up on this account. */
+  totpEnabled: boolean;
+  /** This session passed the two-step check. */
+  mfaVerified: boolean;
+  /** Super admin "view as": the salon being looked at, while it lasts. */
+  viewAsSalonId: string | null;
+  viewAsUntil: Date | null;
 }
 
 export type SessionMethod = 'otp' | 'password' | 'pin';
@@ -53,7 +60,11 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     select u.id, u.name, u.phone, u.email,
            u.platform_role as "platformRole",
            (u.password_hash is not null) as "hasPassword",
-           s.id as "sessionId", s.method as "sessionMethod"
+           s.id as "sessionId", s.method as "sessionMethod",
+           (u.totp_enabled_at is not null) as "totpEnabled",
+           (s.mfa_at is not null) as "mfaVerified",
+           case when s.view_as_until > now() then s.view_as_salon_id end as "viewAsSalonId",
+           case when s.view_as_until > now() then s.view_as_until end as "viewAsUntil"
     from sessions s join users u on u.id = s.user_id
     where s.token_hash = ${hashToken(token)} and s.expires_at > now() and u.status = 'ACTIVE'`;
   return row ?? null;
@@ -77,11 +88,27 @@ export async function requireUser(next?: string): Promise<SessionUser> {
   return user;
 }
 
+/**
+ * Guards admin pages and actions. Admins must also pass two-step sign-in: first
+ * they set it up, then every new sign-in asks for a code from their authenticator app.
+ */
 export async function requirePlatformRole(
   roles: PlatformRole[],
   next?: string
 ): Promise<SessionUser> {
   const user = await requireUser(next);
   if (!roles.includes(user.platformRole)) redirect('/choose?denied=1');
+  const back = next ? `?next=${encodeURIComponent(next)}` : '';
+  if (!user.totpEnabled) redirect(`/two-step/setup${back}`);
+  if (!user.mfaVerified) redirect(`/two-step${back}`);
   return user;
+}
+
+export function isAdminRole(role: PlatformRole) {
+  return role === 'SUPER_ADMIN' || role === 'EXECUTIVE';
+}
+
+/** Marks the current session as having passed the two-step check. */
+export async function markSessionVerified(sessionId: string) {
+  await sql`update sessions set mfa_at = now() where id = ${sessionId}`;
 }

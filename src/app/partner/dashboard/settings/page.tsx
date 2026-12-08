@@ -5,7 +5,17 @@ import { formatPhone } from '@/server/phone';
 export const metadata = { title: 'Settings' };
 
 export default async function SettingsPage() {
-  const { user } = await requireMembership(['OWNER'], '/partner/dashboard/settings');
+  const { user, membership } = await requireMembership(['OWNER'], '/partner/dashboard/settings');
+  if (membership.viewOnly) {
+    return (
+      <>
+        <h1 className="font-display text-3xl font-semibold text-foreground">Settings</h1>
+        <p className="mt-4 max-w-xl rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+          These are the owner’s own login details, so they aren’t shown while you view this salon.
+        </p>
+      </>
+    );
+  }
   return (
     <>
       <h1 className="font-display text-3xl font-semibold text-foreground">Settings</h1>

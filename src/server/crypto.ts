@@ -1,5 +1,7 @@
 import 'server-only';
 import {
+  createCipheriv,
+  createDecipheriv,
   createHash,
   createHmac,
   randomBytes,
@@ -57,4 +59,28 @@ export function safeEqualHex(a: string, b: string): boolean {
   const ba = Buffer.from(a, 'hex');
   const bb = Buffer.from(b, 'hex');
   return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+/** Reversible encryption for small secrets we must read back (authenticator keys). AES-256-GCM. */
+function secretKey(purpose: string) {
+  return createHash('sha256').update(`${secret()}:${purpose}`).digest();
+}
+
+export function encryptSecret(plain: string, purpose = 'totp'): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', secretKey(purpose), iv);
+  const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+  return `v1.${iv.toString('base64url')}.${c.getAuthTag().toString('base64url')}.${body.toString('base64url')}`;
+}
+
+export function decryptSecret(stored: string, purpose = 'totp'): string | null {
+  const [v, iv, tag, body] = stored.split('.');
+  if (v !== 'v1' || !iv || !tag || !body) return null;
+  try {
+    const d = createDecipheriv('aes-256-gcm', secretKey(purpose), Buffer.from(iv, 'base64url'));
+    d.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([d.update(Buffer.from(body, 'base64url')), d.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
 }

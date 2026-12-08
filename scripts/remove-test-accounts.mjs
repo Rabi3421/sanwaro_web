@@ -12,6 +12,9 @@ try {
     await tx`delete from audit_log where actor_id = any(${ids}::uuid[]) or salon_id = any(${salons}::uuid[])
              or target_id in (select id::text from salon_applications where applicant_user_id = any(${ids}::uuid[]))
              or target_id = any(${ids}::text[]) or (target_type = 'login' and target_id like '%@sanwaro.test')`;
+    // Suspensions done by or to test accounts point at users; clear them first.
+    await tx`update salons set suspended_by = null where suspended_by = any(${ids}::uuid[])`;
+    await tx`update users set suspended_by = null where suspended_by = any(${ids}::uuid[])`;
     await tx`delete from salon_applications where applicant_user_id = any(${ids}::uuid[])`;
     await tx`delete from staff_payouts where salon_id = any(${salons}::uuid[])`;
     await tx`delete from staff_salary_history where salon_id = any(${salons}::uuid[])`;
