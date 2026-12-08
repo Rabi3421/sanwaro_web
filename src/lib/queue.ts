@@ -17,6 +17,27 @@ export interface QueueEntry {
   startedAt: string | null;
   finishedAt: string | null;
   trackCode: string | null;
+  /** Billable lines: the services on this visit with the price charged. */
+  lines: BillLine[];
+  /** The live (not voided) bill for this visit, if paid. */
+  bill: BillInfo | null;
+}
+
+export interface BillLine {
+  serviceId: string;
+  name: string;
+  price: number;
+}
+
+export type PaymentMode = 'CASH' | 'UPI' | 'CARD';
+
+export interface BillInfo {
+  id: string;
+  billNo: number;
+  total: number;
+  discount: number;
+  mode: PaymentMode;
+  receiptCode: string;
 }
 
 export interface QueueStylist {

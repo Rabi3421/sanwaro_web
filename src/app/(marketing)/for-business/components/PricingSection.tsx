@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { ctaLinks } from '@/config/navigation';
 import Icon from '@/components/ui/AppIcon';
 
 const features = [
@@ -118,7 +119,10 @@ export default function PricingSection() {
 
             {/* CTA */}
             <div className="px-8 pb-8">
-              <Link href="#" className="btn-primary w-full py-4 text-base text-center block">
+              <Link
+                href={ctaLinks.joinPartner.href}
+                className="btn-primary w-full py-4 text-base text-center block"
+              >
                 Join the pilot
               </Link>
               <p className="text-xs text-muted-foreground text-center mt-3">

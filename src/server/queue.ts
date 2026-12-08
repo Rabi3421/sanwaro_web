@@ -18,10 +18,15 @@ export interface QueueService {
 
 export interface QueueBoard {
   now: string;
+  salon: { name: string; upiId: string | null };
   stylists: QueueStylist[];
   waiting: QueueEntry[];
+  /** Finished today but not paid yet. */
+  toBill: QueueEntry[];
   finished: QueueEntry[];
   services: QueueService[];
+  /** Money collected today (live bills only). */
+  takings: { total: number; cash: number; upi: number; card: number; bills: number };
 }
 
 export type QueueResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -38,7 +43,13 @@ const entryColumns = sql`
   coalesce(a.checked_in_at, a.created_at) as "checkedInAt", a.started_at as "startedAt",
   a.finished_at as "finishedAt", a.track_code as "trackCode",
   coalesce((select array_agg(s.name order by s.name) from appointment_services x
-            join services s on s.id = x.service_id where x.appointment_id = a.id), '{}') as services`;
+            join services s on s.id = x.service_id where x.appointment_id = a.id), '{}') as services,
+  coalesce((select json_agg(json_build_object('serviceId', x.service_id, 'name', s.name, 'price', x.price) order by s.name)
+            from appointment_services x join services s on s.id = x.service_id
+            where x.appointment_id = a.id), '[]'::json) as lines,
+  (select json_build_object('id', b.id, 'billNo', b.bill_no, 'total', b.total, 'discount', b.discount,
+                            'mode', b.payment_mode, 'receiptCode', b.receipt_code)
+     from bills b where b.appointment_id = a.id and b.voided_at is null) as bill`;
 
 function toEntry(r: Row): QueueEntry {
   return {
@@ -58,7 +69,7 @@ async function stylistsOf(salonId: string) {
 }
 
 export async function getQueueBoard(salonId: string): Promise<QueueBoard> {
-  const [stylists, rows, services] = await Promise.all([
+  const [stylists, rows, services, [salon], [takings]] = await Promise.all([
     stylistsOf(salonId),
     sql<Row[]>`
       select ${entryColumns}
@@ -68,15 +79,27 @@ export async function getQueueBoard(salonId: string): Promise<QueueBoard> {
     sql<QueueService[]>`
       select id, name, category, price as "priceInr", duration_min as "durationMin"
       from services where salon_id = ${salonId} and active order by category, price`,
+    sql<{ name: string; upiId: string | null }[]>`
+      select name, upi_id as "upiId" from salons where id = ${salonId}`,
+    sql<QueueBoard['takings'][]>`
+      select coalesce(sum(total), 0)::int as total,
+             coalesce(sum(total) filter (where payment_mode = 'CASH'), 0)::int as cash,
+             coalesce(sum(total) filter (where payment_mode = 'UPI'), 0)::int as upi,
+             coalesce(sum(total) filter (where payment_mode = 'CARD'), 0)::int as card,
+             count(*)::int as bills
+      from bills where salon_id = ${salonId} and business_date = ${TODAY} and voided_at is null`,
   ]);
   const entries = rows.map(toEntry);
   return {
     now: new Date().toISOString(),
+    salon,
+    takings,
     stylists: stylists.map((s) => ({
       ...s,
       serving: entries.find((e) => e.status === 'IN_SERVICE' && e.staffId === s.userId) ?? null,
     })),
     waiting: entries.filter((e) => e.status === 'WAITING'),
+    toBill: entries.filter((e) => e.status === 'COMPLETED' && !e.bill),
     finished: entries
       .filter((e) => e.status !== 'WAITING' && e.status !== 'IN_SERVICE')
       .sort((a, b) => b.token - a.token),
@@ -317,8 +340,13 @@ export async function reopenEntry(
     update appointments set status = 'WAITING', started_at = null, finished_at = null, updated_at = now()
     where id = ${entryId} and salon_id = ${salonId} and service_date = ${TODAY}
       and status in ('COMPLETED', 'CANCELLED', 'NO_SHOW')
+      and not exists (select 1 from bills b where b.appointment_id = appointments.id and b.voided_at is null)
     returning id`;
-  if (!rows.length) return { ok: false, error: 'This can’t be reopened.' };
+  if (!rows.length)
+    return {
+      ok: false,
+      error: 'This can’t be reopened. If it was paid, the owner must void the bill first.',
+    };
   await audit({
     actorId,
     action: 'queue.reopened',

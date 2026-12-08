@@ -2,6 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMembership } from './auth/roles';
+import { sql } from './db';
+import { createBill, voidBill, type BillResult } from './billing';
 import {
   addWalkIn,
   callNext,
@@ -87,4 +89,31 @@ export async function setOwnerServesAction(on: boolean): Promise<QueueResult> {
   await setServesCustomers(membership.salonId, user.id, on);
   refresh();
   return { ok: true };
+}
+
+/** Owner and reception bill anyone; a stylist (in a shop without reception) only their own customer. */
+export async function createBillAction(input: {
+  appointmentId: string;
+  [field: string]: unknown;
+}): Promise<BillResult> {
+  const a = await actor();
+  const id = typeof input?.appointmentId === 'string' ? input.appointmentId : '';
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: 'This visit was not found.' };
+  if (a.role === 'STAFF') {
+    const [mine] =
+      await sql`select 1 from appointments where id = ${id}::uuid
+                             and salon_id = ${a.salonId} and staff_id = ${a.userId}`;
+    if (!mine) return { ok: false, error: 'You can only bill your own customers.' };
+  }
+  const res = await createBill(a.salonId, a.userId, input);
+  refresh();
+  return res;
+}
+
+/** Only the owner can void a bill, so collected cash can't quietly disappear. */
+export async function voidBillAction(billId: string, reason: string): Promise<QueueResult> {
+  const { user, membership } = await requireMembership(['OWNER'], '/partner/dashboard/queue');
+  const res = await voidBill(membership.salonId, user.id, billId, reason);
+  refresh();
+  return res;
 }

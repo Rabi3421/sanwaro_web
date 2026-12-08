@@ -14,11 +14,14 @@ import type { QueueBoard as Board } from '@/server/queue';
 import {
   callNextAction,
   closeEntryAction,
-  finishServiceAction,
   reopenEntryAction,
   startServiceAction,
+  voidBillAction,
 } from '@/server/queue-actions';
+import Modal from '@/components/ui/Modal';
+import { Input } from '@/components/ui/Field';
 import AddWalkIn from './AddWalkIn';
+import BillDialog, { receiptLink } from './BillDialog';
 import { minutesSince, trackingLink, useLiveQueue, whatsappLink } from './share';
 
 const doneTone: Partial<Record<QueueStatus, { tone: BadgeTone; label: string }>> = {
@@ -32,17 +35,22 @@ export default function QueueBoard({
   board,
   salonName,
   canReopen,
+  canVoid = false,
   header,
 }: {
   board: Board;
   salonName: string;
   canReopen: boolean;
+  /** Owner only: cancel a paid bill. */
+  canVoid?: boolean;
   header?: React.ReactNode;
 }) {
   const now = useLiveQueue(board.now);
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  const [billing, setBilling] = useState<QueueEntry | null>(null);
+  const [voiding, setVoiding] = useState<QueueEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -70,7 +78,8 @@ export default function QueueBoard({
     });
 
   const served = board.finished.filter((e) => e.status === 'COMPLETED');
-  const takings = served.reduce((a, e) => a + e.priceInr, 0);
+  const t = board.takings;
+  const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
   return (
     <>
@@ -80,8 +89,14 @@ export default function QueueBoard({
           <p className="mt-1 text-muted-foreground">
             {board.waiting.length} waiting · {board.stylists.filter((s) => s.serving).length} in
             service · {served.length} done today
-            {served.length > 0 && ` · ₹${takings.toLocaleString('en-IN')}`}
           </p>
+          {t.bills > 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              <span className="font-bold text-foreground">{inr(t.total)} collected</span> · Cash{' '}
+              {inr(t.cash)} · UPI {inr(t.upi)}
+              {t.card > 0 && ` · Card ${inr(t.card)}`}
+            </p>
+          )}
         </div>
         <Button size="lg" icon="PlusIcon" onClick={() => setAdding(true)}>
           Add walk-in
@@ -164,9 +179,9 @@ export default function QueueBoard({
                         size="sm"
                         icon="CheckIcon"
                         disabled={pending}
-                        onClick={() => run(() => finishServiceAction(cur.id))}
+                        onClick={() => setBilling(cur)}
                       >
-                        Done · ₹{cur.priceInr}
+                        Done · bill ₹{cur.priceInr}
                       </Button>
                       <Button
                         size="sm"
@@ -201,6 +216,34 @@ export default function QueueBoard({
             );
           })}
         </div>
+      )}
+
+      {/* Finished but not paid yet (e.g. the stylist tapped Done on their phone) */}
+      {board.toBill.length > 0 && (
+        <Card padding="none" className="mt-6 overflow-hidden border-gold">
+          <div className="flex items-center justify-between border-b border-border bg-cream px-5 py-3">
+            <h2 className="font-bold text-foreground">To bill ({board.toBill.length})</h2>
+            <span className="text-sm text-muted-foreground">Finished, waiting to pay</span>
+          </div>
+          <ul className="divide-y divide-border">
+            {board.toBill.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
+                <span className="w-10 font-display text-xl font-semibold text-foreground">
+                  #{e.token}
+                </span>
+                <span className="min-w-0 flex-1 text-foreground">
+                  <span className="font-bold">{e.customerName}</span>
+                  <span className="block truncate text-sm text-muted-foreground">
+                    {e.services.join(', ')} · {nameOf(e.staffId)}
+                  </span>
+                </span>
+                <Button size="sm" icon="BanknotesIcon" onClick={() => setBilling(e)}>
+                  Bill {inr(e.priceInr)}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
 
       {/* Waiting line */}
@@ -260,13 +303,46 @@ export default function QueueBoard({
                     </span>
                     {e.status === 'COMPLETED' && (
                       <span className="text-muted-foreground">
-                        {nameOf(e.staffId)} · ₹{e.priceInr}
+                        {nameOf(e.staffId)} ·{' '}
+                        {e.bill ? (
+                          <a
+                            href={receiptLink(e.bill.receiptCode)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold text-foreground hover:text-primary"
+                          >
+                            Bill #{e.bill.billNo} · {inr(e.bill.total)} · {e.bill.mode}
+                          </a>
+                        ) : (
+                          'not paid yet'
+                        )}
                       </span>
                     )}
-                    <Badge tone={doneTone[e.status]?.tone ?? 'neutral'} size="sm">
-                      {doneTone[e.status]?.label ?? e.status}
+                    <Badge
+                      tone={
+                        e.status === 'COMPLETED' && !e.bill
+                          ? 'gold'
+                          : (doneTone[e.status]?.tone ?? 'neutral')
+                      }
+                      size="sm"
+                    >
+                      {e.status === 'COMPLETED'
+                        ? e.bill
+                          ? 'Paid'
+                          : 'To bill'
+                        : (doneTone[e.status]?.label ?? e.status)}
                     </Badge>
-                    {canReopen && (
+                    {canVoid && e.bill && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => setVoiding(e)}
+                        className="text-xs font-semibold text-danger-foreground hover:underline"
+                      >
+                        Void bill
+                      </button>
+                    )}
+                    {canReopen && !e.bill && (
                       <button
                         type="button"
                         disabled={pending}
@@ -283,6 +359,26 @@ export default function QueueBoard({
           )}
         </div>
       )}
+
+      <BillDialog
+        entry={billing}
+        board={board}
+        stylistName={billing ? nameOf(billing.staffId) : null}
+        onClose={() => setBilling(null)}
+        onDone={() => {
+          setBilling(null);
+          router.refresh();
+        }}
+      />
+
+      <VoidDialog
+        entry={voiding}
+        onClose={() => setVoiding(null)}
+        onDone={() => {
+          setVoiding(null);
+          router.refresh();
+        }}
+      />
 
       <AddWalkIn
         open={adding}
@@ -410,5 +506,60 @@ function WaitingRow({
         )}
       </div>
     </li>
+  );
+}
+
+function VoidDialog({
+  entry,
+  onClose,
+  onDone,
+}: {
+  entry: QueueEntry | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  if (!entry?.bill) return null;
+  const bill = entry.bill;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title={`Void bill #${bill.billNo}?`}
+      description={`₹${bill.total} for #${entry.token} ${entry.customerName}. The bill stays on record as void, the stylist’s commission is removed, and the visit goes back to “To bill”.`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Keep bill
+          </Button>
+          <Button
+            variant="danger"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const res = await voidBillAction(bill.id, reason);
+                if (!res.ok) return setError(res.error);
+                setReason('');
+                onDone();
+              })
+            }
+          >
+            {pending ? 'Voiding…' : 'Void bill'}
+          </Button>
+        </div>
+      }
+    >
+      <Input
+        label="Reason"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="e.g. Wrong price entered"
+        error={error ?? undefined}
+        autoFocus
+      />
+    </Modal>
   );
 }

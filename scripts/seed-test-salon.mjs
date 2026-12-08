@@ -16,9 +16,9 @@ try {
     values ('+919000000002', 'Test Owner', 'owner@sanwaro.test', ${passwordHash}, now(), now())
     returning id`;
   const [s] = await sql`
-    insert into salons (slug, name, phone, owner_id, status, address, city, pincode, location)
+    insert into salons (slug, name, phone, owner_id, status, address, city, pincode, upi_id, location)
     values ('test-hair-studio-bhubaneswar', 'Test Hair Studio', '+919000000002', ${u.id}, 'ACTIVE',
-      'Plot 12, Saheed Nagar', 'Bhubaneswar', '751007',
+      'Plot 12, Saheed Nagar', 'Bhubaneswar', '751007', '9000000002@ybl',
       ST_SetSRID(ST_MakePoint(85.8245, 20.2961), 4326)::geography)
     returning id`;
   await sql`

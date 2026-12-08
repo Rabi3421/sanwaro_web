@@ -18,6 +18,7 @@ export default async function OwnerQueuePage() {
       board={board}
       salonName={membership.salonName}
       canReopen
+      canVoid
       header={<OwnerServesToggle initial={me?.serves ?? false} />}
     />
   );

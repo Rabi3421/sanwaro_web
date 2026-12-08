@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { ctaLinks } from '@/config/navigation';
 
 export default function BusinessFinalCta() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -43,7 +44,7 @@ export default function BusinessFinalCta() {
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 reveal-on-scroll">
           <Link
-            href="#join"
+            href={ctaLinks.joinPartner.href}
             className="btn-primary px-8 py-4 text-base w-full sm:w-auto text-center"
           >
             Join the pilot — it&apos;s free
