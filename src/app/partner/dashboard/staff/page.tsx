@@ -1,0 +1,28 @@
+import { requireMembership } from '@/server/auth/roles';
+import { listStaff } from '@/server/staff';
+import { formatPhone } from '@/server/phone';
+import StaffManager from './StaffManager';
+
+export const metadata = { title: 'Staff' };
+
+export default async function StaffPage() {
+  const { membership } = await requireMembership(['OWNER'], '/partner/dashboard/staff');
+  const staff = await listStaff(membership.salonId);
+
+  return (
+    <StaffManager
+      salonName={membership.salonName}
+      staff={staff.map((s) => ({
+        userId: s.userId,
+        name: s.name,
+        phone: formatPhone(s.phone),
+        role: s.role,
+        commissionPct: s.commissionPct,
+        staffCode: s.staffCode,
+        hasPin: s.hasPin,
+        removed: !!s.removedAt,
+        lastLoginAt: s.lastLoginAt ? s.lastLoginAt.toISOString() : null,
+      }))}
+    />
+  );
+}

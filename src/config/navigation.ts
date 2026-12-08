@@ -15,7 +15,7 @@ export const ctaLinks = {
   partnerSignIn: {
     label: 'Salon Partner Sign In',
     shortLabel: 'Partner Sign In',
-    href: '/partner/login',
+    href: '/login',
   },
   joinPartner: { label: 'Join Sanwaro', href: '/partner/register' },
 };
@@ -44,7 +44,7 @@ export const footerSections: FooterSection[] = [
     title: 'For Business',
     links: [
       { label: 'Join Sanwaro', href: '/partner/register' },
-      { label: 'Partner Login', href: '/partner/login' },
+      { label: 'Partner Login', href: '/login' },
       { label: 'Business Benefits', href: '/for-business' },
     ],
   },
@@ -84,6 +84,7 @@ export const partnerNavGroups: PartnerNavGroup[] = [
     id: 'manage',
     items: [
       { label: 'Overview', href: '/partner/dashboard', icon: 'Squares2X2Icon' },
+      { label: 'Walk-in queue', href: '/partner/dashboard/queue', icon: 'QueueListIcon' },
       { label: 'Calendar', href: '/partner/dashboard/calendar', icon: 'CalendarDaysIcon' },
       { label: 'Bookings', href: '/partner/dashboard/bookings', icon: 'ClipboardDocumentListIcon' },
       { label: 'Services', href: '/partner/dashboard/services', icon: 'ScissorsIcon' },

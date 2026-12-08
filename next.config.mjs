@@ -10,6 +10,9 @@ const nextConfig = {
       // The customer web marketplace was removed; discovery and booking live in the app.
       { source: '/explore', destination: '/download', permanent: true },
       { source: '/explore/:path*', destination: '/download', permanent: true },
+      // One sign-in page for every role.
+      { source: '/partner/login', destination: '/login', permanent: false },
+      { source: '/admin/login', destination: '/login', permanent: false },
     ];
   },
   images: {
