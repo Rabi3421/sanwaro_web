@@ -22,6 +22,8 @@ export interface DayVisit {
   checkedInAt: Date | null;
   billTotal: number | null;
   billMode: string | null;
+  /** What the customer wrote when booking online. */
+  note: string | null;
 }
 
 export interface DayStylist {
@@ -55,7 +57,7 @@ export async function getDayBook(salonId: string, date: string): Promise<DayBook
              coalesce(a.finished_at,
                       coalesce(a.started_at, a.starts_at) + make_interval(mins => coalesce(a.duration_min, 30))) as "end",
              a.checked_in_at as "checkedInAt",
-             b.total as "billTotal", b.payment_mode as "billMode"
+             b.total as "billTotal", b.payment_mode as "billMode", a.customer_note as note
       from appointments a
       join customers c on c.id = a.customer_id
       left join users su on su.id = a.staff_id

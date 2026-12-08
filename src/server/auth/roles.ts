@@ -83,7 +83,7 @@ export async function landingPath(
 ): Promise<string> {
   const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : null;
   const dest = await getDestinations(user);
-  if (dest.length === 0) return safeNext ?? '/';
+  if (dest.length === 0) return safeNext ?? '/salons';
   if (dest.length === 1) {
     if (dest[0].salonId && opts.rememberSalon !== false) await setActiveSalon(dest[0].salonId);
     return safeNext ?? dest[0].href;

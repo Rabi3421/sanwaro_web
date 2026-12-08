@@ -5,6 +5,7 @@ export interface NavLink {
 
 /** Public header navigation. */
 export const publicNav: NavLink[] = [
+  { label: 'Book a Salon', href: '/salons' },
   { label: 'Services', href: '/services' },
   { label: 'For Business', href: '/for-business' },
   { label: 'About', href: '/about' },
@@ -35,6 +36,8 @@ export const footerSections: FooterSection[] = [
   {
     title: 'Customers',
     links: [
+      { label: 'Book a Salon', href: '/salons' },
+      { label: 'My Bookings', href: '/bookings' },
       { label: 'Services', href: '/services' },
       { label: 'Download App', href: '/download' },
       { label: 'Help & Support', href: '/support' },

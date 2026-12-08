@@ -20,7 +20,7 @@ const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   CANCELLED: { label: 'Left', tone: 'neutral' },
   NO_SHOW: { label: 'No-show', tone: 'danger' },
 };
-const SOURCE: Record<string, string> = { WALK_IN: 'Walk-in', APP: 'App', PHONE: 'Phone' };
+const SOURCE: Record<string, string> = { WALK_IN: 'Walk-in', APP: 'Online', PHONE: 'Phone' };
 
 const FILTERS = [
   { value: '', label: 'All', match: () => true },
@@ -33,7 +33,7 @@ const FILTERS = [
   { value: 'done', label: 'Done', match: (v: DayVisit) => v.status === 'COMPLETED' },
   {
     value: 'missed',
-    label: 'Left / no-show',
+    label: 'Cancelled / no-show',
     match: (v: DayVisit) => v.status === 'CANCELLED' || v.status === 'NO_SHOW',
   },
 ];
@@ -169,7 +169,10 @@ export default async function BookingsPage({
             </thead>
             <tbody className="divide-y divide-border">
               {visits.map((v) => {
-                const st = STATUS[v.status] ?? { label: v.status, tone: 'neutral' as BadgeTone };
+                const st =
+                  v.status === 'CANCELLED' && v.source !== 'WALK_IN'
+                    ? { label: 'Cancelled', tone: 'neutral' as BadgeTone }
+                    : (STATUS[v.status] ?? { label: v.status, tone: 'neutral' as BadgeTone });
                 const named = v.customerPhone || v.customerName !== 'Walk-in';
                 return (
                   <tr key={v.id}>
@@ -202,6 +205,9 @@ export default async function BookingsPage({
                     <td className="px-3 py-3 align-top text-foreground">
                       {v.services.join(', ') || '—'}
                       <p className="text-xs text-muted-foreground">{v.durationMin} min</p>
+                      {v.note && (
+                        <p className="mt-1 text-xs italic text-muted-foreground">“{v.note}”</p>
+                      )}
                     </td>
                     <td className="px-3 py-3 align-top text-foreground">
                       {v.stylist?.split(' ')[0] ?? (
