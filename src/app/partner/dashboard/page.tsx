@@ -5,6 +5,7 @@ import Icon from '@/components/ui/AppIcon';
 import { requireMembership } from '@/server/auth/roles';
 import { sql } from '@/server/db';
 import { formatClock } from '@/lib/datetime';
+import { inr } from '@/lib/pay';
 
 export const metadata = { title: 'Overview' };
 
@@ -31,6 +32,56 @@ export default async function PartnerOverview({
       (select count(*)::int from services x where x.salon_id = s.id and x.active) as services,
       (select count(*)::int from salon_members m where m.salon_id = s.id and m.active and m.removed_at is null and m.role <> 'OWNER') as team
     from salons s where s.id = ${membership.salonId}`;
+
+  const [today] = await sql<
+    {
+      revenue: number;
+      bills: number;
+      waiting: number;
+      inChair: number;
+      done: number;
+      month: number;
+    }[]
+  >`
+    select
+      (select coalesce(sum(total), 0)::int from bills where salon_id = ${membership.salonId} and voided_at is null
+         and business_date = (now() at time zone 'Asia/Kolkata')::date) as revenue,
+      (select count(*)::int from bills where salon_id = ${membership.salonId} and voided_at is null
+         and business_date = (now() at time zone 'Asia/Kolkata')::date) as bills,
+      (select count(*) filter (where status = 'WAITING')::int from appointments where salon_id = ${membership.salonId}
+         and service_date = (now() at time zone 'Asia/Kolkata')::date) as waiting,
+      (select count(*) filter (where status = 'IN_SERVICE')::int from appointments where salon_id = ${membership.salonId}
+         and service_date = (now() at time zone 'Asia/Kolkata')::date) as "inChair",
+      (select count(*) filter (where status = 'COMPLETED')::int from appointments where salon_id = ${membership.salonId}
+         and service_date = (now() at time zone 'Asia/Kolkata')::date) as done,
+      (select coalesce(sum(total), 0)::int from bills where salon_id = ${membership.salonId} and voided_at is null
+         and business_date >= date_trunc('month', now() at time zone 'Asia/Kolkata')::date) as month`;
+  const tiles = [
+    {
+      label: 'Collected today',
+      value: inr(today.revenue),
+      note: `${today.bills} bills`,
+      href: '/partner/dashboard/queue',
+    },
+    {
+      label: 'Waiting now',
+      value: String(today.waiting),
+      note: `${today.inChair} in the chair`,
+      href: '/partner/dashboard/queue',
+    },
+    {
+      label: 'Done today',
+      value: String(today.done),
+      note: 'customers served',
+      href: '/partner/dashboard/bookings',
+    },
+    {
+      label: 'This month',
+      value: inr(today.month),
+      note: 'See analytics',
+      href: '/partner/dashboard/analytics',
+    },
+  ];
 
   const steps = [
     { done: true, title: 'Salon verified', text: 'Customers within 50 km can now find you.' },
@@ -75,7 +126,25 @@ export default async function PartnerOverview({
         </Badge>
       </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[1fr,360px]">
+      <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tiles.map((t) => (
+          <Link
+            key={t.label}
+            href={t.href}
+            className="rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {t.label}
+            </p>
+            <p className="mt-1 font-display text-3xl font-semibold tabular-nums text-foreground">
+              {t.value}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{t.note}</p>
+          </Link>
+        ))}
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr,360px]">
         <Card>
           <CardHeader title="Getting started" />
           <ol className="mt-4 space-y-4">

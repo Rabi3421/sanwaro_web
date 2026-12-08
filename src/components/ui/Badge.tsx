@@ -3,14 +3,7 @@ import Icon from '@/components/ui/AppIcon';
 import { cn } from '@/lib/cn';
 
 export type BadgeTone =
-  | 'neutral'
-  | 'primary'
-  | 'success'
-  | 'warning'
-  | 'danger'
-  | 'noshow'
-  | 'gold'
-  | 'outline';
+  'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'noshow' | 'gold' | 'outline';
 
 const toneClasses: Record<BadgeTone, { badge: string; dot: string }> = {
   neutral: { badge: 'bg-muted text-neutral-foreground', dot: 'bg-neutral-foreground' },

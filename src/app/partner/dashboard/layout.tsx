@@ -11,6 +11,12 @@ const READY = [
   '/partner/dashboard/queue',
   '/partner/dashboard/staff',
   '/partner/dashboard/pay',
+  '/partner/dashboard/services',
+  '/partner/dashboard/profile',
+  '/partner/dashboard/customers',
+  '/partner/dashboard/bookings',
+  '/partner/dashboard/calendar',
+  '/partner/dashboard/analytics',
   '/partner/dashboard/settings',
 ];
 

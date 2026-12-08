@@ -1,0 +1,88 @@
+import 'server-only';
+import { sql } from './db';
+
+/** Every visit on one day: walk-ins from the queue and (later) bookings from the app or phone. */
+
+export interface DayVisit {
+  id: string;
+  token: number | null;
+  status: string;
+  source: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string | null;
+  stylistId: string | null;
+  stylist: string | null;
+  services: string[];
+  durationMin: number;
+  price: number;
+  /** When it starts or started (IST minutes since midnight are computed on the client). */
+  start: Date;
+  end: Date;
+  checkedInAt: Date | null;
+  billTotal: number | null;
+  billMode: string | null;
+}
+
+export interface DayStylist {
+  userId: string;
+  name: string;
+}
+
+export interface DayBook {
+  date: string;
+  opensAt: string;
+  closesAt: string;
+  closedToday: boolean;
+  visits: DayVisit[];
+  stylists: DayStylist[];
+}
+
+export async function getDayBook(salonId: string, date: string): Promise<DayBook> {
+  const [[salon], visits, stylists] = await Promise.all([
+    sql<{ opensAt: string; closesAt: string; closedToday: boolean }[]>`
+      select to_char(opens_at, 'HH24:MI') as "opensAt", to_char(closes_at, 'HH24:MI') as "closesAt",
+             extract(dow from ${date}::date)::int = any(weekly_off::int[]) as "closedToday"
+      from salons where id = ${salonId}`,
+    sql<DayVisit[]>`
+      select a.id, a.token, a.status, a.source, c.id as "customerId",
+             c.name as "customerName", c.phone as "customerPhone",
+             a.staff_id as "stylistId", coalesce(m.display_name, su.name) as stylist,
+             coalesce((select array_agg(sv.name order by sv.name) from appointment_services x
+                       join services sv on sv.id = x.service_id where x.appointment_id = a.id), '{}') as services,
+             coalesce(a.duration_min, 30) as "durationMin", coalesce(a.price_inr, 0) as price,
+             coalesce(a.started_at, a.starts_at) as start,
+             coalesce(a.finished_at,
+                      coalesce(a.started_at, a.starts_at) + make_interval(mins => coalesce(a.duration_min, 30))) as "end",
+             a.checked_in_at as "checkedInAt",
+             b.total as "billTotal", b.payment_mode as "billMode"
+      from appointments a
+      join customers c on c.id = a.customer_id
+      left join users su on su.id = a.staff_id
+      left join salon_members m on m.salon_id = a.salon_id and m.user_id = a.staff_id
+      left join bills b on b.appointment_id = a.id and b.voided_at is null
+      where a.salon_id = ${salonId}
+        and coalesce(a.service_date, (a.starts_at at time zone 'Asia/Kolkata')::date) = ${date}::date
+      order by coalesce(a.started_at, a.starts_at), a.token nulls last`,
+    sql<DayStylist[]>`
+      select m.user_id as "userId", split_part(coalesce(m.display_name, u.name, 'Stylist'), ' ', 1) as name
+      from salon_members m join users u on u.id = m.user_id
+      where m.salon_id = ${salonId}
+        and ((m.serves_customers and m.removed_at is null)
+             or m.user_id in (select staff_id from appointments
+                              where salon_id = ${salonId} and staff_id is not null
+                                and coalesce(service_date, (starts_at at time zone 'Asia/Kolkata')::date) = ${date}::date))
+      order by m.created_at`,
+  ]);
+  return { date, ...salon, visits, stylists };
+}
+
+/** "YYYY-MM-DD" in India time. */
+export function todayIST() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+export function parseDate(v: string | undefined): string {
+  if (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))) return v;
+  return todayIST();
+}

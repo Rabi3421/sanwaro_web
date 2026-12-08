@@ -8,7 +8,13 @@ import Icon from '@/components/ui/AppIcon';
 import { Input, Select, Textarea, controlClasses } from '@/components/ui/Field';
 import { cn } from '@/lib/cn';
 import { serviceCategories } from '@/data/serviceCategories';
-import { uploadFile, uploadUrl } from '@/components/partner/upload';
+import { uploadUrl } from '@/components/partner/upload';
+import {
+  ChoiceGroup,
+  PhotoKindsEditor,
+  WeekdayPicker,
+  useUploader,
+} from '@/components/partner/SalonFields';
 import {
   DOCUMENT_KINDS,
   GENDER_TYPES,
@@ -273,47 +279,6 @@ function OwnerStep({
 
 /* ---------------- 2. Salon ---------------- */
 
-function ChoiceGroup({
-  label,
-  options,
-  value,
-  onChange,
-  error,
-}: {
-  label: string;
-  options: readonly { value: string; label: string }[];
-  value: string;
-  onChange: (v: string) => void;
-  error?: string;
-}) {
-  return (
-    <fieldset>
-      <legend className="text-sm font-semibold text-foreground">
-        {label} <span className="text-primary">*</span>
-      </legend>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={value === o.value}
-            onClick={() => onChange(o.value)}
-            className={cn(
-              'h-10 rounded-full border px-4 text-sm font-semibold transition-colors',
-              value === o.value
-                ? 'border-primary bg-primary-soft text-primary-dark'
-                : 'border-border bg-card text-muted-foreground hover:border-primary hover:text-foreground'
-            )}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-      {error && <p className="mt-1.5 text-xs font-medium text-danger-foreground">{error}</p>}
-    </fieldset>
-  );
-}
-
 function SalonStep({ app, errors, pending, onBack, onSave }: StepProps<unknown>) {
   const [v, setV] = useState({
     salonName: app.salonName ?? '',
@@ -475,36 +440,7 @@ function SalonStep({ app, errors, pending, onBack, onSave }: StepProps<unknown>)
           required
         />
       </div>
-      <fieldset>
-        <legend className="text-sm font-semibold text-foreground">Weekly off day</legend>
-        <p className="text-xs text-muted-foreground">Leave empty if you’re open every day.</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {WEEK_DAYS.map((d, i) => {
-            const on = v.weeklyOff.includes(i);
-            return (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={on}
-                onClick={() =>
-                  set(
-                    'weeklyOff',
-                    on ? v.weeklyOff.filter((x) => x !== i) : [...v.weeklyOff, i].sort()
-                  )
-                }
-                className={cn(
-                  'h-10 w-14 rounded-full border text-sm font-semibold transition-colors',
-                  on
-                    ? 'border-primary bg-primary text-white'
-                    : 'border-border bg-card text-muted-foreground hover:border-primary'
-                )}
-              >
-                {d}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+      <WeekdayPicker value={v.weeklyOff} onChange={(d) => set('weeklyOff', d)} />
       <Actions pending={pending} onBack={onBack} />
     </form>
   );
@@ -512,30 +448,9 @@ function SalonStep({ app, errors, pending, onBack, onSave }: StepProps<unknown>)
 
 /* ---------------- 3. Photos ---------------- */
 
-function useUploader(privateFiles = false) {
-  const [busy, setBusy] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const upload = async (files: FileList | null, onDone: (id: string) => void) => {
-    if (!files?.length) return;
-    setError(null);
-    for (const f of Array.from(files)) {
-      setBusy((b) => b + 1);
-      try {
-        onDone(await uploadFile(f, { private: privateFiles }));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Upload failed');
-      } finally {
-        setBusy((b) => b - 1);
-      }
-    }
-  };
-  return { busy, error, upload };
-}
-
 function PhotosStep({ app, errors, pending, onBack, onSave }: StepProps<unknown>) {
   const [photos, setPhotos] = useState(app.photos);
-  const { busy, error, upload } = useUploader();
-  const stepError = errors.photos;
+  const [uploading, setUploading] = useState(false);
 
   return (
     <form
@@ -545,79 +460,15 @@ function PhotosStep({ app, errors, pending, onBack, onSave }: StepProps<unknown>
         onSave({ photos });
       }}
     >
-      <p className="text-sm text-muted-foreground">
+      <p className="mb-6 text-sm text-muted-foreground">
         Clear, bright photos get more bookings. Add at least 3: the shop front, the inside, and one
         more.
       </p>
-      <div className="mt-6 space-y-7">
-        {PHOTO_KINDS.map((kind) => {
-          const mine = photos.filter((p) => p.kind === kind.value);
-          const single = kind.value === 'logo';
-          return (
-            <section key={kind.value}>
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                {kind.label}
-                {kind.required ? (
-                  <span className="text-primary">*</span>
-                ) : (
-                  <span className="font-normal text-muted-foreground">(optional)</span>
-                )}
-              </h3>
-              <div className="mt-2 grid grid-cols-3 gap-3 sm:grid-cols-4">
-                {mine.map((p) => (
-                  <div
-                    key={p.id}
-                    className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-muted"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={uploadUrl(p.id)}
-                      alt={kind.label}
-                      className="h-full w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      aria-label="Remove photo"
-                      onClick={() => setPhotos((all) => all.filter((x) => x.id !== p.id))}
-                      className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
-                    >
-                      <Icon name="XMarkIcon" size={16} />
-                    </button>
-                  </div>
-                ))}
-                {!(single && mine.length > 0) && (
-                  <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary">
-                    <Icon name="CameraIcon" size={24} />
-                    <span className="text-xs font-semibold">Add</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      multiple={!single}
-                      className="sr-only"
-                      onChange={(e) => {
-                        const files = e.target.files;
-                        void upload(files, (id) =>
-                          setPhotos((all) => [...all, { id, kind: kind.value }])
-                        );
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                )}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      {busy > 0 && (
-        <p className="mt-4 text-sm text-muted-foreground">
-          Uploading {busy} photo{busy > 1 ? 's' : ''}…
-        </p>
+      <PhotoKindsEditor photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
+      {errors.photos && (
+        <p className="mt-4 text-sm font-medium text-danger-foreground">{errors.photos}</p>
       )}
-      {(error || stepError) && (
-        <p className="mt-4 text-sm font-medium text-danger-foreground">{error ?? stepError}</p>
-      )}
-      <Actions pending={pending || busy > 0} onBack={onBack} />
+      <Actions pending={pending || uploading} onBack={onBack} />
     </form>
   );
 }
