@@ -54,9 +54,25 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
 
           <ul className="mt-5 space-y-2">
             {r.lines.map((l, i) => (
-              <li key={i} className="flex justify-between text-foreground">
-                <span>{l.name}</span>
-                <span>{inr(l.price)}</span>
+              <li key={i} className="text-foreground">
+                <div className="flex justify-between gap-3">
+                  <span>
+                    {l.name}
+                    {l.qty > 1 && (
+                      <span className="text-muted-foreground">
+                        {' '}
+                        × {l.qty} @ {inr(l.unitPrice)}
+                      </span>
+                    )}
+                  </span>
+                  <span>{inr(l.qty * l.unitPrice)}</span>
+                </div>
+                {l.discount > 0 && (
+                  <div className="flex justify-between text-xs text-success-foreground">
+                    <span>Discount</span>
+                    <span>−{inr(l.discount)}</span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -74,15 +90,39 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
                 </div>
               </>
             )}
+            {r.tax > 0 && (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Includes GST {r.gstRate ? `${r.gstRate}%` : ''}</span>
+                <span>{inr(r.tax)}</span>
+              </div>
+            )}
+            {r.tip > 0 && (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Tip</span>
+                <span>{inr(r.tip)}</span>
+              </div>
+            )}
             <div className="flex items-baseline justify-between pt-1">
-              <span className="font-bold text-foreground">Total paid</span>
+              <span className="font-bold text-foreground">Total</span>
               <span
                 className={`font-display text-3xl font-semibold ${r.voided ? 'text-muted-foreground line-through' : 'text-foreground'}`}
               >
-                {inr(r.total)}
+                {inr(r.total + r.tip)}
               </span>
             </div>
-            <p className="text-right text-muted-foreground">by {MODE[r.mode] ?? r.mode}</p>
+            {r.payments.map((p, i) => (
+              <div key={i} className="flex justify-between text-muted-foreground">
+                <span>Paid by {MODE[p.mode] ?? p.mode}</span>
+                <span>{inr(p.amount)}</span>
+              </div>
+            ))}
+            {!r.voided && r.status !== 'PAID' && (
+              <div className="mt-2 flex justify-between rounded-xl bg-warning-soft px-3 py-2 font-bold text-warning-foreground">
+                <span>Balance to pay</span>
+                <span>{inr(r.total + r.tip - r.paid)}</span>
+              </div>
+            )}
+            {r.gstin && <p className="pt-2 text-xs text-muted-foreground">GSTIN {r.gstin}</p>}
           </div>
         </div>
 

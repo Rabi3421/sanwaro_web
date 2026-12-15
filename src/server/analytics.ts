@@ -90,20 +90,21 @@ export async function getAnalytics(
         left join bills b on b.business_date = d::date and ${live}
         group by d order by d`,
     sql<{ mode: string; revenue: number; bills: number }[]>`
-        select b.payment_mode as mode, sum(b.total)::int as revenue, count(*)::int as bills
-        from bills b where ${live} and ${inRange} group by b.payment_mode order by revenue desc`,
+        select p.mode, sum(p.amount)::int as revenue, count(distinct b.id)::int as bills
+        from bills b join bill_payments p on p.bill_id = b.id
+        where ${live} and ${inRange} group by p.mode order by revenue desc`,
     sql<{ name: string; count: number; revenue: number }[]>`
-        select sv.name, count(*)::int as count, sum(x.price)::int as revenue
-        from bills b join appointment_services x on x.appointment_id = b.appointment_id
-        join services sv on sv.id = x.service_id
-        where ${live} and ${inRange} group by sv.name order by revenue desc, count desc limit 8`,
+        select i.name, sum(i.qty)::int as count, sum(i.total)::int as revenue
+        from bills b join bill_items i on i.bill_id = b.id
+        where ${live} and ${inRange} and i.kind = 'SERVICE'
+        group by i.name order by revenue desc, count desc limit 8`,
     sql<{ name: string; services: number; revenue: number }[]>`
-        select coalesce(m.display_name, u.name, 'Stylist') as name, count(*)::int as services,
-               sum(b.total)::int as revenue
-        from bills b join appointments a on a.id = b.appointment_id
-        join users u on u.id = a.staff_id
-        left join salon_members m on m.salon_id = b.salon_id and m.user_id = a.staff_id
-        where ${live} and ${inRange} group by 1 order by revenue desc`,
+        select coalesce(m.display_name, u.name, 'Stylist') as name, sum(i.qty)::int as services,
+               sum(i.total)::int as revenue
+        from bills b join bill_items i on i.bill_id = b.id
+        join users u on u.id = i.staff_id
+        left join salon_members m on m.salon_id = b.salon_id and m.user_id = i.staff_id
+        where ${live} and ${inRange} group by i.staff_id, 1 order by revenue desc`,
     sql<{ hour: number; visits: number }[]>`
         select extract(hour from b.paid_at at time zone 'Asia/Kolkata')::int as hour, count(*)::int as visits
         from bills b where ${live} and ${inRange} group by 1 order by 1`,

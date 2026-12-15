@@ -44,15 +44,22 @@ export default async function BillingPage({
       key: 'all',
       label: 'All bills',
       value: counts.all,
-      note: 'paid and void',
+      note: `${inr(counts.collected)} collected`,
       tone: 'text-primary-dark',
     },
     {
       key: 'paid',
       label: 'Paid',
       value: counts.paid,
-      note: `${inr(counts.collected)} collected`,
+      note: 'fully paid',
       tone: 'text-success-foreground',
+    },
+    {
+      key: 'due',
+      label: 'Due',
+      value: counts.due,
+      note: `${inr(counts.outstanding)} to collect`,
+      tone: 'text-warning-foreground',
     },
     {
       key: 'void',
@@ -83,7 +90,7 @@ export default async function BillingPage({
         </a>
       </div>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => {
           const on = f.status === t.key;
           return (
@@ -152,10 +159,10 @@ export default async function BillingPage({
           voidedAt: r.voidedAt ? r.voidedAt.toISOString() : null,
         }))}
         salonName={membership.salonName}
-        canVoid={!membership.viewOnly}
+        canEdit={!membership.viewOnly}
         emptyText={
           counts.all === 0
-            ? 'No bills yet. Bills appear here when you take payment for a visit in the walk-in queue.'
+            ? 'No bills yet. Bills appear here when you check out in the POS or take payment in the walk-in queue.'
             : 'No bills match these filters.'
         }
       />

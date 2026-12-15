@@ -10,6 +10,8 @@ export interface Summary {
   from: string;
   to: string;
   money: { gross: number; discount: number; net: number; bills: number; avgBill: number };
+  /** Money actually received for these bills, what is still owed, and tips (not revenue). */
+  cash: { collected: number; outstanding: number; open: number; tips: number };
   previousNet: number;
   visits: { total: number; completed: number; cancelled: number; walkIns: number };
   noShow: { count: number; due: number };
@@ -49,7 +51,7 @@ export async function getSummary(salonId: string, from: string, to: string): Pro
   const live = sql`b.salon_id = ${salonId} and b.voided_at is null`;
   const inRange = sql`b.business_date between ${from}::date and ${to}::date`;
 
-  const [[money], [prev], [visits], [clients], months, services, stylists, modes] =
+  const [[money], [prev], [visits], [clients], months, services, stylists, modes, [cash]] =
     await Promise.all([
       sql<{ gross: number; discount: number; net: number; bills: number }[]>`
         select coalesce(sum(b.subtotal), 0)::int as gross, coalesce(sum(b.discount), 0)::int as discount,
@@ -93,28 +95,34 @@ export async function getSummary(salonId: string, from: string, to: string): Pro
         left join bills b on ${live} and date_trunc('month', b.business_date) = m
         group by m order by m`,
       sql<{ name: string; count: number; revenue: number }[]>`
-        select sv.name, count(*)::int as count, sum(x.price)::int as revenue
-        from bills b join appointment_services x on x.appointment_id = b.appointment_id
-        join services sv on sv.id = x.service_id
-        where ${live} and ${inRange} group by sv.name order by revenue desc, count desc limit 6`,
+        select i.name, sum(i.qty)::int as count, sum(i.total)::int as revenue
+        from bills b join bill_items i on i.bill_id = b.id
+        where ${live} and ${inRange} and i.kind = 'SERVICE'
+        group by i.name order by revenue desc, count desc limit 6`,
       sql<{ name: string; visits: number; revenue: number; commission: number }[]>`
-        select coalesce(m.display_name, u.name, 'Stylist') as name, count(*)::int as visits,
-               sum(b.total)::int as revenue,
-               coalesce(sum((select sum(e.amount) from staff_earnings e
-                             where e.bill_id = b.id and e.voided_at is null)), 0)::int as commission
-        from bills b join appointments a on a.id = b.appointment_id
-        join users u on u.id = a.staff_id
-        left join salon_members m on m.salon_id = b.salon_id and m.user_id = a.staff_id
-        where ${live} and ${inRange} group by 1 order by revenue desc limit 8`,
+        select coalesce(m.display_name, u.name, 'Stylist') as name, count(distinct b.id)::int as visits,
+               sum(i.total)::int as revenue, sum(i.commission)::int as commission
+        from bills b join bill_items i on i.bill_id = b.id
+        join users u on u.id = i.staff_id
+        left join salon_members m on m.salon_id = b.salon_id and m.user_id = i.staff_id
+        where ${live} and ${inRange} group by i.staff_id, 1 order by revenue desc limit 8`,
       sql<{ mode: string; revenue: number; bills: number }[]>`
-        select b.payment_mode as mode, sum(b.total)::int as revenue, count(*)::int as bills
-        from bills b where ${live} and ${inRange} group by b.payment_mode order by revenue desc`,
+        select p.mode, sum(p.amount)::int as revenue, count(distinct b.id)::int as bills
+        from bills b join bill_payments p on p.bill_id = b.id
+        where ${live} and ${inRange} group by p.mode order by revenue desc`,
+      sql<{ collected: number; outstanding: number; open: number; tips: number }[]>`
+        select coalesce(sum(b.paid), 0)::int as collected,
+               coalesce(sum(b.total + b.tip - b.paid), 0)::int as outstanding,
+               count(*) filter (where b.status <> 'PAID')::int as open,
+               coalesce(sum(b.tip), 0)::int as tips
+        from bills b where ${live} and ${inRange}`,
     ]);
 
   return {
     from,
     to,
     money: { ...money, avgBill: money.bills ? Math.round(money.net / money.bills) : 0 },
+    cash,
     previousNet: prev.net,
     visits: {
       total: visits.total,

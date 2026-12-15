@@ -1,0 +1,1215 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import QRCode from 'qrcode';
+import Icon from '@/components/ui/AppIcon';
+import { whatsappLink } from '@/components/queue/share';
+import { cn } from '@/lib/cn';
+import { inr } from '@/lib/pay';
+import {
+  cartTotals,
+  gstInside,
+  PAY_MODES,
+  TIP_PRESETS,
+  upiUrl,
+  type PayMode,
+  type PosMode,
+} from '@/lib/pos';
+import type { CustomerHit, PosData, PosVisit } from '@/server/pos';
+import { createSaleAction, searchCustomersAction } from './actions';
+
+interface CartLine {
+  key: string;
+  kind: 'SERVICE' | 'ITEM';
+  serviceId?: string;
+  name: string;
+  qty: number;
+  unitPrice: number;
+  discount: number;
+  staffId: string | null;
+}
+interface PayLine {
+  key: string;
+  mode: PayMode;
+  amount: string;
+}
+type Customer =
+  | { type: 'GUEST' }
+  | { type: 'EXISTING'; id: string; name: string; phone: string | null }
+  | { type: 'NEW'; name: string; phone: string };
+
+interface Done {
+  billNo: number;
+  receiptCode: string;
+  total: number;
+  paid: number;
+  balance: number;
+  phone: string | null;
+}
+
+let seq = 0;
+const key = () => `k${++seq}`;
+const toInt = (v: string) => (v === '' ? 0 : Math.max(0, Math.floor(Number(v) || 0)));
+
+const MODE_TILES: { value: PosMode | 'BOOK'; label: string; icon: string; text: string }[] = [
+  { value: 'WALK_IN', label: 'Walk-in', icon: 'UserPlusIcon', text: 'Bill a service done now' },
+  {
+    value: 'SETTLE',
+    label: 'Settle visit',
+    icon: 'ClipboardDocumentCheckIcon',
+    text: 'From the queue or a booking',
+  },
+  { value: 'SELL', label: 'Sell only', icon: 'ShoppingBagIcon', text: 'Products over the counter' },
+  { value: 'BOOK', label: 'Book & collect', icon: 'CalendarDaysIcon', text: 'Coming soon' },
+];
+
+export default function PosTerminal({ data, readOnly }: { data: PosData; readOnly: boolean }) {
+  const router = useRouter();
+  const gstRate = data.salon.gstEnabled ? data.salon.gstRate : 0;
+
+  const [mode, setMode] = useState<PosMode>('WALK_IN');
+  const [customer, setCustomer] = useState<Customer>({ type: 'GUEST' });
+  const [visit, setVisit] = useState<PosVisit | null>(null);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [defaultStaff, setDefaultStaff] = useState<string | null>(
+    data.staff.length === 1 ? data.staff[0].userId : null
+  );
+  const [tip, setTip] = useState('');
+  const [payments, setPayments] = useState<PayLine[]>([]);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState<Done | null>(null);
+  const [pending, start] = useTransition();
+
+  const totals = cartTotals(cart, toInt(tip), gstRate);
+  const paid = payments.reduce((a, p) => a + toInt(p.amount), 0);
+  const balance = totals.due - paid;
+
+  const reset = (nextMode: PosMode = mode) => {
+    setMode(nextMode);
+    setCustomer({ type: 'GUEST' });
+    setVisit(null);
+    setCart([]);
+    setTip('');
+    setPayments([]);
+    setError('');
+    setDone(null);
+  };
+
+  const switchMode = (m: PosMode) => {
+    if (m === mode) return;
+    if (cart.length && !confirm('Start a new bill? The current cart will be cleared.')) return;
+    reset(m);
+  };
+
+  const addService = (id: string) => {
+    const s = data.services.find((x) => x.id === id)!;
+    setCart((c) => {
+      const same = c.find((l) => l.serviceId === id && l.staffId === defaultStaff);
+      if (same) return c.map((l) => (l === same ? { ...l, qty: Math.min(99, l.qty + 1) } : l));
+      return [
+        ...c,
+        {
+          key: key(),
+          kind: 'SERVICE',
+          serviceId: id,
+          name: s.name,
+          qty: 1,
+          unitPrice: s.price,
+          discount: 0,
+          staffId: defaultStaff,
+        },
+      ];
+    });
+  };
+
+  const addItem = (name: string, price: number, qty: number) =>
+    setCart((c) => [
+      ...c,
+      { key: key(), kind: 'ITEM', name, qty, unitPrice: price, discount: 0, staffId: null },
+    ]);
+
+  const updateLine = (k: string, patch: Partial<CartLine>) =>
+    setCart((c) => c.map((l) => (l.key === k ? { ...l, ...patch } : l)));
+
+  const pickVisit = (v: PosVisit) => {
+    setVisit(v);
+    setPayments([]);
+    setCart(
+      v.lines.map((l) => ({
+        key: key(),
+        kind: 'SERVICE' as const,
+        serviceId: l.serviceId,
+        name: l.name,
+        qty: 1,
+        unitPrice: l.price,
+        discount: 0,
+        staffId: v.staffId,
+      }))
+    );
+  };
+
+  const addPayment = (m: PayMode) => {
+    const rest = Math.max(0, balance);
+    setPayments((p) => [...p, { key: key(), mode: m, amount: rest ? String(rest) : '' }]);
+  };
+
+  const checkout = () => {
+    setError('');
+    if (!cart.length) return setError('Add something to the bill first.');
+    if (balance < 0) return setError('Payments add up to more than the bill.');
+    if (mode === 'SETTLE' && !visit) return setError('Pick the visit to settle.');
+    if (
+      balance > 0 &&
+      !confirm(
+        paid
+          ? `Save the bill with ${inr(balance)} still to collect?`
+          : `Save the bill as unpaid (${inr(balance)} due)?`
+      )
+    )
+      return;
+    start(async () => {
+      const res = await createSaleAction({
+        mode,
+        appointmentId: visit?.id,
+        customer:
+          customer.type === 'EXISTING'
+            ? { type: 'EXISTING', id: customer.id }
+            : customer.type === 'NEW'
+              ? { type: 'NEW', name: customer.name.trim(), phone: customer.phone.trim() }
+              : { type: 'GUEST' },
+        lines: cart.map((l) => ({
+          kind: l.kind,
+          serviceId: l.serviceId,
+          name: l.kind === 'ITEM' ? l.name : undefined,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          discount: Math.min(l.discount, l.qty * l.unitPrice),
+          staffId: l.kind === 'SERVICE' ? l.staffId : undefined,
+        })),
+        tip: toInt(tip),
+        payments: payments
+          .filter((p) => toInt(p.amount) > 0)
+          .map((p) => ({ mode: p.mode, amount: toInt(p.amount) })),
+      });
+      if (!res.ok) return setError(res.error);
+      setDone({
+        billNo: res.billNo,
+        receiptCode: res.receiptCode,
+        total: res.total + toInt(tip),
+        paid: res.paid,
+        balance: res.balance,
+        phone:
+          customer.type === 'EXISTING'
+            ? customer.phone
+            : customer.type === 'NEW'
+              ? customer.phone || null
+              : (visit?.phone ?? null),
+      });
+      router.refresh();
+    });
+  };
+
+  if (done) return <DoneScreen done={done} salonName={data.salon.name} onNew={() => reset()} />;
+
+  return (
+    <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr),420px]">
+      <div className="min-w-0 space-y-6">
+        {/* Mode */}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {MODE_TILES.map((t) => {
+            const soon = t.value === 'BOOK';
+            const on = t.value === mode;
+            const count = t.value === 'SETTLE' ? data.toSettle.length : 0;
+            return (
+              <button
+                key={t.value}
+                type="button"
+                disabled={soon}
+                onClick={() => !soon && switchMode(t.value as PosMode)}
+                aria-pressed={on}
+                className={cn(
+                  'relative flex flex-col items-start rounded-2xl border p-4 text-left transition-colors',
+                  on
+                    ? 'border-primary bg-primary text-primary-foreground shadow-card'
+                    : 'border-border bg-card text-foreground hover:border-primary',
+                  soon && 'cursor-not-allowed opacity-50 hover:border-border'
+                )}
+              >
+                <Icon name={t.icon} size={22} />
+                <span className="mt-2 text-sm font-bold">{t.label}</span>
+                <span className={cn('text-xs', on ? 'text-white/80' : 'text-muted-foreground')}>
+                  {t.text}
+                </span>
+                {count > 0 && (
+                  <span
+                    className={cn(
+                      'absolute right-3 top-3 rounded-full px-2 py-0.5 text-xs font-bold',
+                      on ? 'bg-white text-primary-dark' : 'bg-warning-soft text-warning-foreground'
+                    )}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {mode === 'SETTLE' ? (
+          <VisitPicker
+            visits={data.toSettle}
+            staff={data.staff}
+            picked={visit}
+            onPick={pickVisit}
+          />
+        ) : (
+          <CustomerPicker customer={customer} onChange={setCustomer} />
+        )}
+
+        <Catalog
+          data={data}
+          mode={mode}
+          gstRate={gstRate}
+          defaultStaff={defaultStaff}
+          setDefaultStaff={setDefaultStaff}
+          onService={addService}
+          onItem={addItem}
+          disabled={mode === 'SETTLE' && !visit}
+        />
+      </div>
+
+      {/* Cart */}
+      <aside className="xl:sticky xl:top-24 xl:self-start">
+        <div className="rounded-2xl border border-border bg-card">
+          <div className="flex items-center justify-between border-b border-border px-5 py-4">
+            <h2 className="font-bold text-foreground">
+              Cart <span className="text-muted-foreground">({cart.length})</span>
+            </h2>
+            {cart.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCart([]);
+                  setPayments([]);
+                }}
+                className="text-sm font-semibold text-danger-foreground hover:underline"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-[46vh] space-y-3 overflow-y-auto p-4">
+            {cart.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                {mode === 'SETTLE' && !visit
+                  ? 'Pick a visit to load its services.'
+                  : 'Empty cart. Tap a service or add an item.'}
+              </p>
+            ) : (
+              cart.map((l) => (
+                <CartRow
+                  key={l.key}
+                  line={l}
+                  staff={data.staff}
+                  gstRate={gstRate}
+                  onChange={(patch) => {
+                    updateLine(l.key, patch);
+                    if (patch.staffId !== undefined) setDefaultStaff(patch.staffId);
+                  }}
+                  onRemove={() => setCart((c) => c.filter((x) => x.key !== l.key))}
+                />
+              ))
+            )}
+          </div>
+
+          <dl className="space-y-1.5 border-t border-border px-5 py-4 text-sm">
+            <Row label="Subtotal" value={inr(totals.subtotal)} />
+            {totals.discount > 0 && <Row label="Discount" value={`−${inr(totals.discount)}`} />}
+            {gstRate > 0 && <Row label={`Includes GST ${gstRate}%`} value={inr(totals.tax)} />}
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <dt className="text-muted-foreground">Tip</dt>
+              <dd className="flex items-center gap-1.5">
+                {TIP_PRESETS.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTip(String(t))}
+                    className={cn(
+                      'rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums',
+                      toInt(tip) === t
+                        ? 'border-primary bg-primary-soft text-primary-dark'
+                        : 'border-border hover:border-primary'
+                    )}
+                  >
+                    {t}
+                  </button>
+                ))}
+                <MoneyInput value={tip} onChange={setTip} label="Tip" className="w-20" />
+              </dd>
+            </div>
+            <div className="flex justify-between border-t border-border pt-3 text-base">
+              <dt className="font-bold text-foreground">Total</dt>
+              <dd className="font-display text-2xl font-semibold tabular-nums text-foreground">
+                {inr(totals.due)}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="border-t border-border px-5 py-4">
+            <h3 className="text-sm font-bold text-foreground">Take payment</h3>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {PAY_MODES.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  disabled={!cart.length}
+                  onClick={() => addPayment(m.value)}
+                  className={cn(
+                    'flex flex-col items-center gap-1 rounded-xl py-2.5 text-xs font-bold transition-colors disabled:opacity-40',
+                    m.value === 'CASH' &&
+                      'bg-success-soft text-success-foreground hover:bg-success hover:text-white',
+                    m.value === 'UPI' &&
+                      'bg-primary-soft text-primary-dark hover:bg-primary hover:text-white',
+                    m.value === 'CARD' &&
+                      'bg-muted text-foreground hover:bg-foreground hover:text-background'
+                  )}
+                >
+                  <Icon name={m.icon} size={20} />
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Each tap adds a payment for what is left. Change the amount to split, e.g. half cash,
+              half UPI. Leave a balance to collect later.
+            </p>
+
+            {payments.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {payments.map((p) => (
+                  <li key={p.key} className="flex items-center gap-2">
+                    <select
+                      value={p.mode}
+                      onChange={(e) =>
+                        setPayments((ps) =>
+                          ps.map((x) =>
+                            x.key === p.key ? { ...x, mode: e.target.value as PayMode } : x
+                          )
+                        )
+                      }
+                      className="h-10 rounded-xl border border-border bg-card px-2 text-sm font-semibold"
+                      aria-label="Payment mode"
+                    >
+                      {PAY_MODES.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                    <MoneyInput
+                      value={p.amount}
+                      label="Amount"
+                      className="flex-1"
+                      onChange={(v) =>
+                        setPayments((ps) =>
+                          ps.map((x) => (x.key === p.key ? { ...x, amount: v } : x))
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPayments((ps) => ps.filter((x) => x.key !== p.key))}
+                      className="rounded-lg p-2 text-muted-foreground hover:bg-danger-soft hover:text-danger-foreground"
+                      aria-label="Remove payment"
+                    >
+                      <Icon name="XMarkIcon" size={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <UpiQr payments={payments} upiId={data.salon.upiId} salonName={data.salon.name} />
+
+            <dl className="mt-4 space-y-1 text-sm">
+              <Row label="Paid" value={inr(paid)} />
+              <div className="flex justify-between font-bold">
+                <dt>{balance < 0 ? 'Paid too much' : 'Balance to collect'}</dt>
+                <dd
+                  className={cn(
+                    'tabular-nums',
+                    balance === 0 ? 'text-success-foreground' : 'text-warning-foreground'
+                  )}
+                >
+                  {inr(Math.abs(balance))}
+                </dd>
+              </div>
+            </dl>
+
+            {error && (
+              <p
+                className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger-foreground"
+                role="alert"
+              >
+                {error}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={checkout}
+              disabled={pending || readOnly || !cart.length || balance < 0}
+              className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-primary-foreground transition-colors hover:bg-primary-dark disabled:opacity-50"
+            >
+              <Icon name="CheckCircleIcon" size={18} />
+              {pending
+                ? 'Saving…'
+                : balance === 0
+                  ? `Checkout ${inr(totals.due)}`
+                  : `Save bill · ${inr(balance)} due`}
+            </button>
+            {readOnly && (
+              <p className="mt-2 text-center text-xs text-muted-foreground">
+                View-only: billing is turned off.
+              </p>
+            )}
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+// ---- left column ---------------------------------------------------------------------
+
+function CustomerPicker({
+  customer,
+  onChange,
+}: {
+  customer: Customer;
+  onChange: (c: Customer) => void;
+}) {
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<CustomerHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    if (q.trim().length < 2) {
+      setHits([]);
+      return;
+    }
+    timer.current = setTimeout(async () => {
+      setSearching(true);
+      try {
+        setHits(await searchCustomersAction(q));
+      } finally {
+        setSearching(false);
+      }
+    }, 250);
+  }, [q]);
+
+  return (
+    <section className="rounded-2xl border border-border bg-card p-5">
+      <h2 className="font-bold text-foreground">Customer</h2>
+
+      {customer.type === 'EXISTING' ? (
+        <div className="mt-3 flex items-center gap-3 rounded-xl bg-primary-soft/50 px-4 py-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary font-bold text-primary-foreground">
+            {customer.name.charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold text-foreground">{customer.name}</p>
+            <p className="text-xs tabular-nums text-muted-foreground">{customer.phone}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange({ type: 'GUEST' })}
+            className="text-sm font-semibold text-primary hover:text-primary-dark"
+          >
+            Change
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="mt-3 grid gap-2 md:grid-cols-[1fr,auto,auto]">
+            <div className="relative">
+              <Icon
+                name="MagnifyingGlassIcon"
+                size={18}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search customer by name or phone"
+                aria-label="Search customer"
+                className="h-11 w-full rounded-xl border border-border bg-background pl-10 pr-3 text-sm focus:border-primary focus:outline-none"
+              />
+              {q.trim().length >= 2 && (
+                <ul className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+                  {searching && !hits.length && (
+                    <li className="px-4 py-3 text-sm text-muted-foreground">Searching…</li>
+                  )}
+                  {!searching && !hits.length && (
+                    <li className="px-4 py-3 text-sm text-muted-foreground">
+                      No match. Use “New customer”.
+                    </li>
+                  )}
+                  {hits.map((h) => (
+                    <li key={h.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange({ type: 'EXISTING', id: h.id, name: h.name, phone: h.phone });
+                          setQ('');
+                        }}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-muted"
+                      >
+                        <span>
+                          <span className="font-semibold text-foreground">{h.name}</span>
+                          <span className="ml-2 tabular-nums text-muted-foreground">{h.phone}</span>
+                        </span>
+                        <span className="text-xs text-muted-foreground">{h.visits} visits</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onChange({ type: 'NEW', name: '', phone: '' })}
+              aria-pressed={customer.type === 'NEW'}
+              className={cn(
+                'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-dashed px-4 text-sm font-semibold',
+                customer.type === 'NEW'
+                  ? 'border-primary bg-primary-soft text-primary-dark'
+                  : 'border-primary/50 text-primary hover:bg-primary-soft/50'
+              )}
+            >
+              <Icon name="UserPlusIcon" size={18} /> New customer
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ type: 'GUEST' })}
+              aria-pressed={customer.type === 'GUEST'}
+              className={cn(
+                'inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold',
+                customer.type === 'GUEST'
+                  ? 'border-primary bg-primary-soft text-primary-dark'
+                  : 'border-border text-foreground hover:border-primary'
+              )}
+            >
+              <Icon name="UserIcon" size={18} /> Guest
+            </button>
+          </div>
+          {customer.type === 'NEW' && (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <input
+                value={customer.name}
+                onChange={(e) => onChange({ ...customer, name: e.target.value.slice(0, 60) })}
+                placeholder="Name"
+                aria-label="Customer name"
+                className="h-11 rounded-xl border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none"
+              />
+              <input
+                value={customer.phone}
+                onChange={(e) => onChange({ ...customer, phone: e.target.value.slice(0, 16) })}
+                placeholder="Mobile number (for the receipt)"
+                inputMode="tel"
+                aria-label="Customer mobile number"
+                className="h-11 rounded-xl border border-border bg-background px-3 text-sm tabular-nums focus:border-primary focus:outline-none"
+              />
+            </div>
+          )}
+          {customer.type === 'GUEST' && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Billing as a guest. Add the customer to send a WhatsApp receipt and keep their
+              history.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function VisitPicker({
+  visits,
+  staff,
+  picked,
+  onPick,
+}: {
+  visits: PosVisit[];
+  staff: PosData['staff'];
+  picked: PosVisit | null;
+  onPick: (v: PosVisit) => void;
+}) {
+  const nameOf = (id: string | null) => staff.find((s) => s.userId === id)?.name ?? null;
+  return (
+    <section className="rounded-2xl border border-border bg-card p-5">
+      <h2 className="font-bold text-foreground">Visits waiting for payment</h2>
+      <p className="mt-0.5 text-sm text-muted-foreground">
+        Customers in the chair or finished in the last 3 days, not billed yet.
+      </p>
+      {visits.length === 0 ? (
+        <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+          Nothing to settle. Everyone has paid.
+        </p>
+      ) : (
+        <ul className="mt-4 grid gap-2 md:grid-cols-2">
+          {visits.map((v) => (
+            <li key={v.id}>
+              <button
+                type="button"
+                onClick={() => onPick(v)}
+                aria-pressed={picked?.id === v.id}
+                className={cn(
+                  'w-full rounded-xl border p-3.5 text-left transition-colors',
+                  picked?.id === v.id
+                    ? 'border-primary bg-primary-soft/50'
+                    : 'border-border hover:border-primary'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">
+                    {v.token ? `#${v.token} · ` : ''}
+                    {v.customerName}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-[11px] font-bold',
+                      v.status === 'IN_SERVICE'
+                        ? 'bg-warning-soft text-warning-foreground'
+                        : 'bg-success-soft text-success-foreground'
+                    )}
+                  >
+                    {v.status === 'IN_SERVICE' ? 'In chair' : 'Done'}
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-xs text-muted-foreground">
+                  {v.lines.map((l) => l.name).join(', ') || 'No services'}
+                  {nameOf(v.staffId) && ` · ${nameOf(v.staffId)}`}
+                </p>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Catalog({
+  data,
+  mode,
+  gstRate,
+  defaultStaff,
+  setDefaultStaff,
+  onService,
+  onItem,
+  disabled,
+}: {
+  data: PosData;
+  mode: PosMode;
+  gstRate: number;
+  defaultStaff: string | null;
+  setDefaultStaff: (id: string | null) => void;
+  onService: (id: string) => void;
+  onItem: (name: string, price: number, qty: number) => void;
+  disabled: boolean;
+}) {
+  type Tab = 'services' | 'item';
+  const [tab, setTab] = useState<Tab>(mode === 'SELL' ? 'item' : 'services');
+  const [q, setQ] = useState('');
+  const [category, setCategory] = useState('');
+  const [itemName, setItemName] = useState('');
+  const [itemPrice, setItemPrice] = useState('');
+  const [itemQty, setItemQty] = useState('1');
+
+  useEffect(() => setTab(mode === 'SELL' ? 'item' : 'services'), [mode]);
+
+  const categories = useMemo(
+    () => [...new Set(data.services.map((s) => s.category))].sort(),
+    [data.services]
+  );
+  const shown = data.services.filter(
+    (s) =>
+      (!category || s.category === category) &&
+      (!q.trim() || s.name.toLowerCase().includes(q.trim().toLowerCase()))
+  );
+
+  const tabs: {
+    value: Tab | 'soon';
+    label: string;
+    icon: string;
+    soon?: boolean;
+    off?: boolean;
+  }[] = [
+    { value: 'services', label: 'Services', icon: 'ScissorsIcon', off: mode === 'SELL' },
+    { value: 'item', label: 'Other item', icon: 'PlusCircleIcon' },
+    { value: 'soon', label: 'Products', icon: 'ShoppingBagIcon', soon: true },
+    { value: 'soon', label: 'Packages', icon: 'CubeIcon', soon: true },
+    { value: 'soon', label: 'Memberships', icon: 'IdentificationIcon', soon: true },
+  ];
+
+  return (
+    <section
+      className={cn('rounded-2xl border border-border bg-card p-5', disabled && 'opacity-50')}
+    >
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((t) => (
+          <button
+            key={t.label}
+            type="button"
+            disabled={t.soon || t.off || disabled}
+            onClick={() => t.value !== 'soon' && setTab(t.value)}
+            aria-pressed={tab === t.value}
+            title={
+              t.soon ? 'Coming soon' : t.off ? 'Counter sales are for products only' : undefined
+            }
+            className={cn(
+              'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed',
+              tab === t.value
+                ? 'border-primary bg-primary-soft text-primary-dark'
+                : 'border-border text-foreground hover:border-primary',
+              (t.soon || t.off) && 'opacity-50 hover:border-border'
+            )}
+          >
+            <Icon name={t.icon} size={16} />
+            {t.label}
+            {t.soon && (
+              <span className="rounded bg-muted px-1 text-[10px] uppercase text-muted-foreground">
+                Soon
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'services' && mode !== 'SELL' ? (
+        <>
+          <div className="mt-4 grid gap-2 md:grid-cols-[1fr,200px,200px]">
+            <div className="relative">
+              <Icon
+                name="MagnifyingGlassIcon"
+                size={18}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search services"
+                aria-label="Search services"
+                disabled={disabled}
+                className="h-11 w-full rounded-xl border border-border bg-background pl-10 pr-3 text-sm focus:border-primary focus:outline-none"
+              />
+            </div>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              disabled={disabled}
+              aria-label="Category"
+              className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
+            >
+              <option value="">All categories</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              value={defaultStaff ?? ''}
+              onChange={(e) => setDefaultStaff(e.target.value || null)}
+              disabled={disabled}
+              aria-label="Stylist for new services"
+              className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
+            >
+              <option value="">Stylist: not set</option>
+              {data.staff.map((s) => (
+                <option key={s.userId} value={s.userId}>
+                  Stylist: {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {data.services.length === 0 ? (
+            <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+              Your menu is empty. Add services under Catalog → Services.
+            </p>
+          ) : (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+              {shown.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onService(s.id)}
+                  className="group rounded-xl border border-border bg-background p-3.5 text-left transition-colors hover:border-primary hover:bg-primary-soft/30"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-semibold leading-snug text-foreground">{s.name}</p>
+                    <Icon
+                      name="PlusCircleIcon"
+                      size={20}
+                      className="flex-shrink-0 text-muted-foreground group-hover:text-primary"
+                    />
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    <span className="font-bold text-foreground">{inr(s.price)}</span> ·{' '}
+                    {s.durationMin} min
+                    {gstRate > 0 && ` · GST ${gstRate}%`}
+                  </p>
+                </button>
+              ))}
+              {shown.length === 0 && (
+                <p className="col-span-full py-6 text-center text-sm text-muted-foreground">
+                  No service matches.
+                </p>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <form
+          className="mt-4 grid gap-2 sm:grid-cols-[1fr,140px,90px,auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const price = toInt(itemPrice);
+            const qty = Math.min(99, Math.max(1, toInt(itemQty)));
+            if (!itemName.trim()) return;
+            onItem(itemName.trim().slice(0, 80), price, qty);
+            setItemName('');
+            setItemPrice('');
+            setItemQty('1');
+          }}
+        >
+          <input
+            value={itemName}
+            onChange={(e) => setItemName(e.target.value)}
+            placeholder="Item name, e.g. Hair serum 100 ml"
+            aria-label="Item name"
+            disabled={disabled}
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none"
+          />
+          <MoneyInput value={itemPrice} onChange={setItemPrice} label="Price" placeholder="Price" />
+          <input
+            value={itemQty}
+            onChange={(e) => setItemQty(e.target.value.replace(/\D/g, '').slice(0, 2))}
+            inputMode="numeric"
+            aria-label="Quantity"
+            disabled={disabled}
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm tabular-nums focus:border-primary focus:outline-none"
+          />
+          <button
+            disabled={disabled || !itemName.trim()}
+            className="h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:bg-primary-dark disabled:opacity-50"
+          >
+            Add
+          </button>
+          <p className="text-xs text-muted-foreground sm:col-span-4">
+            For products and anything not on your menu. A product list with stock is coming next.
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}
+
+// ---- cart pieces ---------------------------------------------------------------------
+
+function CartRow({
+  line,
+  staff,
+  gstRate,
+  onChange,
+  onRemove,
+}: {
+  line: CartLine;
+  staff: PosData['staff'];
+  gstRate: number;
+  onChange: (patch: Partial<CartLine>) => void;
+  onRemove: () => void;
+}) {
+  const gross = line.qty * line.unitPrice;
+  const total = gross - Math.min(line.discount, gross);
+  return (
+    <div
+      className={cn(
+        'rounded-xl border-l-4 bg-muted/50 p-3',
+        line.kind === 'SERVICE' ? 'border-primary' : 'border-chart-2'
+      )}
+    >
+      <div className="flex items-start gap-2">
+        <span
+          className={cn(
+            'mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase',
+            line.kind === 'SERVICE'
+              ? 'bg-primary-soft text-primary-dark'
+              : 'bg-warning-soft text-warning-foreground'
+          )}
+        >
+          {line.kind === 'SERVICE' ? 'Service' : 'Item'}
+        </span>
+        <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-foreground">
+          {line.name}
+        </p>
+        <p className="font-bold tabular-nums text-foreground">{inr(total)}</p>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="-mr-1 rounded p-1 text-muted-foreground hover:text-danger-foreground"
+          aria-label={`Remove ${line.name}`}
+        >
+          <Icon name="TrashIcon" size={16} />
+        </button>
+      </div>
+      <div className="mt-2 grid grid-cols-[auto,1fr,1fr] gap-2">
+        <div className="flex h-9 items-center rounded-lg border border-border bg-card">
+          <button
+            type="button"
+            onClick={() => onChange({ qty: Math.max(1, line.qty - 1) })}
+            className="px-2 text-muted-foreground hover:text-foreground"
+            aria-label="Less"
+          >
+            <Icon name="MinusIcon" size={14} />
+          </button>
+          <span className="w-6 text-center text-sm font-semibold tabular-nums">{line.qty}</span>
+          <button
+            type="button"
+            onClick={() => onChange({ qty: Math.min(99, line.qty + 1) })}
+            className="px-2 text-muted-foreground hover:text-foreground"
+            aria-label="More"
+          >
+            <Icon name="PlusIcon" size={14} />
+          </button>
+        </div>
+        <LabeledMoney
+          label="Price"
+          value={String(line.unitPrice)}
+          onChange={(v) => onChange({ unitPrice: toInt(v) })}
+        />
+        <LabeledMoney
+          label="Disc"
+          value={line.discount ? String(line.discount) : ''}
+          onChange={(v) => onChange({ discount: Math.min(toInt(v), gross) })}
+        />
+      </div>
+      {line.kind === 'SERVICE' && (
+        <select
+          value={line.staffId ?? ''}
+          onChange={(e) => onChange({ staffId: e.target.value || null })}
+          aria-label="Stylist"
+          className="mt-2 h-9 w-full rounded-lg border border-border bg-card px-2 text-sm"
+        >
+          <option value="">Stylist: not set</option>
+          {staff.map((s) => (
+            <option key={s.userId} value={s.userId}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {gstRate > 0 && (
+        <p className="mt-1.5 flex justify-between text-xs text-muted-foreground">
+          <span>GST {gstRate}% included</span>
+          <span className="tabular-nums">{inr(gstInside(total, gstRate))}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function LabeledMoney({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="flex h-9 items-center gap-1 rounded-lg border border-border bg-card px-2 focus-within:border-primary">
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        inputMode="numeric"
+        placeholder="0"
+        className="w-full min-w-0 bg-transparent text-right text-sm tabular-nums focus:outline-none"
+      />
+    </label>
+  );
+}
+
+function MoneyInput({
+  value,
+  onChange,
+  label,
+  placeholder = '0',
+  className,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <label className={cn('relative block', className)}>
+      <span className="sr-only">{label}</span>
+      <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+        ₹
+      </span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+        inputMode="numeric"
+        placeholder={placeholder}
+        className="h-10 w-full rounded-xl border border-border bg-background pl-6 pr-2 text-right text-sm tabular-nums focus:border-primary focus:outline-none sm:h-11"
+      />
+    </label>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="tabular-nums text-foreground">{value}</dd>
+    </div>
+  );
+}
+
+/** QR for the first UPI payment line, with the amount filled in. */
+function UpiQr({
+  payments,
+  upiId,
+  salonName,
+}: {
+  payments: PayLine[];
+  upiId: string | null;
+  salonName: string;
+}) {
+  const upiLine = payments.find((p) => p.mode === 'UPI' && toInt(p.amount) > 0);
+  const amount = upiLine ? toInt(upiLine.amount) : 0;
+  const [svg, setSvg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!upiId || !amount) return setSvg(null);
+    let alive = true;
+    QRCode.toString(upiUrl(upiId, salonName, amount, 'Salon bill'), {
+      type: 'svg',
+      margin: 1,
+      width: 168,
+      color: { dark: '#171717', light: '#ffffff' },
+    }).then((s) => alive && setSvg(s));
+    return () => {
+      alive = false;
+    };
+  }, [upiId, amount, salonName]);
+
+  if (!upiLine) return null;
+  if (!upiId)
+    return (
+      <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">
+        Add your UPI ID in Business profile to show a QR code here.
+      </p>
+    );
+  return (
+    <div className="mt-3 flex items-center gap-4 rounded-xl bg-muted p-3">
+      {svg ? (
+        <div
+          className="h-[120px] w-[120px] flex-shrink-0 overflow-hidden rounded-lg bg-white p-1 [&>svg]:h-full [&>svg]:w-full"
+          role="img"
+          aria-label={`UPI QR code for ${inr(amount)}`}
+          // SVG generated locally by the qrcode library from our own UPI link.
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      ) : (
+        <div className="h-[120px] w-[120px] flex-shrink-0 animate-pulse rounded-lg bg-white" />
+      )}
+      <div className="text-sm">
+        <p className="font-bold text-foreground">Scan to pay {inr(amount)}</p>
+        <p className="mt-0.5 break-all text-xs text-muted-foreground">{upiId}</p>
+      </div>
+    </div>
+  );
+}
+
+function DoneScreen({
+  done,
+  salonName,
+  onNew,
+}: {
+  done: Done;
+  salonName: string;
+  onNew: () => void;
+}) {
+  const link =
+    typeof window !== 'undefined' ? `${window.location.origin}/r/${done.receiptCode}` : '';
+  const share = done.phone
+    ? whatsappLink(
+        done.phone,
+        done.balance > 0
+          ? `Thank you for visiting ${salonName}! Bill #${done.billNo}: ${inr(done.total)}, paid ${inr(done.paid)}, balance ${inr(done.balance)}. Receipt: ${link}`
+          : `Thank you for visiting ${salonName}! Bill #${done.billNo}: ${inr(done.total)} paid. Receipt: ${link}`
+      )
+    : null;
+  return (
+    <div className="mx-auto mt-10 max-w-md rounded-3xl border border-border bg-card p-8 text-center">
+      <span
+        className={cn(
+          'mx-auto flex h-16 w-16 items-center justify-center rounded-full',
+          done.balance > 0
+            ? 'bg-warning-soft text-warning-foreground'
+            : 'bg-success-soft text-success-foreground'
+        )}
+      >
+        <Icon name={done.balance > 0 ? 'ClockIcon' : 'CheckIcon'} size={32} />
+      </span>
+      <h2 className="mt-4 font-display text-2xl font-semibold text-foreground">
+        Bill #{done.billNo} saved
+      </h2>
+      <p className="mt-1 text-muted-foreground">
+        {inr(done.total)} · paid {inr(done.paid)}
+        {done.balance > 0 && (
+          <span className="font-bold text-warning-foreground"> · {inr(done.balance)} due</span>
+        )}
+      </p>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <a
+          href={`/r/${done.receiptCode}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground hover:bg-muted"
+        >
+          <Icon name="PrinterIcon" size={16} /> Receipt
+        </a>
+        {share && (
+          <a
+            href={share}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground hover:bg-muted"
+          >
+            <Icon name="ChatBubbleOvalLeftEllipsisIcon" size={16} /> Send on WhatsApp
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={onNew}
+          className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground hover:bg-primary-dark"
+        >
+          <Icon name="PlusIcon" size={16} /> New sale
+        </button>
+      </div>
+    </div>
+  );
+}

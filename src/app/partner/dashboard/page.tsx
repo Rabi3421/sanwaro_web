@@ -194,12 +194,16 @@ export default async function BusinessSummary({
           delta={netChange ? { ...netChange, text: `${netChange.text} vs previous period` } : null}
         />
         <Kpi
-          label="Bills"
-          value={s.money.bills.toLocaleString('en-IN')}
-          note={`average bill ${inr(s.money.avgBill)}`}
-          icon="ReceiptPercentIcon"
+          label="Collected"
+          value={inr(s.cash.collected)}
+          note={
+            s.cash.outstanding > 0
+              ? `${inr(s.cash.outstanding)} still due on ${s.cash.open} ${s.cash.open === 1 ? 'bill' : 'bills'}`
+              : `${s.money.bills} bills · average ${inr(s.money.avgBill)}`
+          }
+          icon="WalletIcon"
           tone="success"
-          href={`${HOME}/billing?from=${from}&to=${to}`}
+          href={`${HOME}/billing?from=${from}&to=${to}${s.cash.outstanding > 0 ? '&status=due' : ''}`}
         />
         <Kpi
           label="Appointments"
@@ -320,8 +324,8 @@ export default async function BusinessSummary({
             {s.modes.length ? (
               <DonutChart
                 caption="Revenue by payment mode"
-                centerValue={inr(s.money.net)}
-                centerLabel="collected"
+                centerValue={inr(s.modes.reduce((a, m) => a + m.revenue, 0))}
+                centerLabel="received"
                 data={s.modes.map((m) => ({
                   label: MODE[m.mode] ?? m.mode,
                   value: m.revenue,

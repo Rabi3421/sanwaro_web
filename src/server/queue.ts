@@ -82,12 +82,14 @@ export async function getQueueBoard(salonId: string): Promise<QueueBoard> {
     sql<{ name: string; upiId: string | null }[]>`
       select name, upi_id as "upiId" from salons where id = ${salonId}`,
     sql<QueueBoard['takings'][]>`
-      select coalesce(sum(total), 0)::int as total,
-             coalesce(sum(total) filter (where payment_mode = 'CASH'), 0)::int as cash,
-             coalesce(sum(total) filter (where payment_mode = 'UPI'), 0)::int as upi,
-             coalesce(sum(total) filter (where payment_mode = 'CARD'), 0)::int as card,
-             count(*)::int as bills
-      from bills where salon_id = ${salonId} and business_date = ${TODAY} and voided_at is null`,
+      -- Money received today (split payments count per mode), on bills that are not void.
+      select coalesce(sum(p.amount), 0)::int as total,
+             coalesce(sum(p.amount) filter (where p.mode = 'CASH'), 0)::int as cash,
+             coalesce(sum(p.amount) filter (where p.mode = 'UPI'), 0)::int as upi,
+             coalesce(sum(p.amount) filter (where p.mode = 'CARD'), 0)::int as card,
+             count(distinct p.bill_id)::int as bills
+      from bill_payments p join bills b on b.id = p.bill_id
+      where p.salon_id = ${salonId} and p.business_date = ${TODAY} and b.voided_at is null`,
   ]);
   const entries = rows.map(toEntry);
   return {

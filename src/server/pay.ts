@@ -74,9 +74,9 @@ async function rawPayroll(salonId: string, month: string, staffId?: string): Pro
     join users u on u.id = m.user_id
     cross join bounds b
     left join lateral (
-      select count(*) as services, sum(x.total) as sales from bills x
-      join appointments a on a.id = x.appointment_id
-      where x.salon_id = m.salon_id and a.staff_id = m.user_id and x.voided_at is null
+      select sum(i.qty) as services, sum(i.total) as sales from bills x
+      join bill_items i on i.bill_id = x.id and i.kind = 'SERVICE'
+      where x.salon_id = m.salon_id and i.staff_id = m.user_id and x.voided_at is null
         and x.business_date >= b.m0 and x.business_date < b.m1) bl on true
     left join lateral (
       select sum(amount) filter (where kind = 'ADVANCE') as advances,
@@ -166,12 +166,11 @@ export async function getStaffPay(
   const first = `${month}-01`;
   const [days, payouts] = await Promise.all([
     sql<PayDay[]>`
-      select to_char(x.business_date, 'YYYY-MM-DD') as date, count(*)::int as services,
-             sum(x.total)::int as sales, coalesce(sum(e.amount), 0)::int as commission
+      select to_char(x.business_date, 'YYYY-MM-DD') as date, sum(i.qty)::int as services,
+             sum(i.total)::int as sales, sum(i.commission)::int as commission
       from bills x
-      join appointments a on a.id = x.appointment_id
-      left join staff_earnings e on e.bill_id = x.id and e.voided_at is null
-      where x.salon_id = ${salonId} and a.staff_id = ${staffId} and x.voided_at is null
+      join bill_items i on i.bill_id = x.id and i.kind = 'SERVICE'
+      where x.salon_id = ${salonId} and i.staff_id = ${staffId} and x.voided_at is null
         and x.business_date >= ${first}::date and x.business_date < (${first}::date + interval '1 month')
       group by x.business_date order by x.business_date desc`,
     sql<Payout[]>`

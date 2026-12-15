@@ -10,6 +10,7 @@ import type { BillLine, PaymentMode, QueueEntry } from '@/lib/queue';
 import type { QueueBoard } from '@/server/queue';
 import { createBillAction, finishServiceAction } from '@/server/queue-actions';
 import { whatsappLink } from './share';
+import { upiUrl } from '@/lib/pos';
 
 const MODES: { value: PaymentMode; label: string; icon: string }[] = [
   { value: 'CASH', label: 'Cash', icon: 'BanknotesIcon' },
@@ -21,18 +22,6 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 export function receiptLink(code: string) {
   return `${typeof window !== 'undefined' ? window.location.origin : ''}/r/${code}`;
-}
-
-/** UPI deep link that any UPI app (GPay, PhonePe, Paytm, BHIM) understands, with the amount filled in. */
-function upiUrl(upiId: string, payee: string, amount: number, note: string) {
-  const q = new URLSearchParams({
-    pa: upiId,
-    pn: payee,
-    am: amount.toFixed(2),
-    cu: 'INR',
-    tn: note,
-  });
-  return `upi://pay?${q.toString()}`;
 }
 
 interface Paid {

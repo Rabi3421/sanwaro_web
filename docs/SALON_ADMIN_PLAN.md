@@ -48,7 +48,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 
 ## 3. Build phases
 
-**Phase 1 — shell, summary, billing (started)**
+**Phase 1 — shell, summary, billing (done 2026-12-15)**
 1. New dashboard shell: collapsible sidebar with expandable groups in the reference's order; top
    bar with salon (location) switcher, notifications bell, user menu. Unbuilt pages show "Soon".
 2. Business Summary at `/partner/dashboard` with From/To range: net revenue (gross, discounts),
@@ -57,13 +57,18 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 3. Billing at `/partner/dashboard/billing`: tiles, search, date range, status (paid / void),
    table, invoice drawer (lines, stylist, payment, receipt link, print), CSV export.
 
-**Phase 2 — POS and money model**
+**Phase 2 — POS and money model (done 2026-12-15, migration 0016)**
 - `bill_items` (service / product / package / membership lines with qty, unit price, discount,
   stylist, tax rate) so a bill no longer needs a visit; `bill_payments` (mode, amount, ref) for
   split and partial payments → status PAID / PARTIAL / DUE; `tip`; refunds as negative payments.
 - Salon tax settings: GST registered? GSTIN, prices inclusive/exclusive, default rate. Many small
   salons are not registered, so GST is **off by default**.
 - POS page with the four modes, cart, stylist per line, split payment; "Pay balance" on Billing.
+- Built: Walk-in, Settle visit, Sell only (Book & collect later). Catalog tabs Services and
+  "Other item" (typed-in product); Products / Packages / Memberships tabs wait for Phase 3–4.
+  `createSale` in `src/server/pos.ts` makes every bill, including the queue's bill dialog.
+  Reports (summary, analytics, staff pay, queue takings, billing) read `bill_items` and
+  `bill_payments`. Refunds are not built yet: void a bill and settle the money by hand.
 
 **Phase 3 — catalog and clients**
 - Service categories (tree, image), service photo, MRP vs price, per-service commission.
@@ -76,8 +81,9 @@ offers/promo codes, loyalty points, reviews with replies.
 **Phase 5 — growth**: WhatsApp (templates, campaigns, inbox, bot), home service, app banners,
 reports downloads, notifications, Sanwaro subscription, Hindi UI.
 
-## 4. Open decisions for the owner
-- Multi-branch: should one owner manage several branches as one business (shared catalog and
-  clients), or stay one salon = one account with a switcher? Phase 1 uses the switcher.
-- GST on by default or off? (Plan: off; owner turns it on with a GSTIN.)
-- WhatsApp provider (Meta Cloud API direct, Gupshup, Interakt, MSG91) — needs a business account.
+## 4. Decisions
+- Decided 2026-12-15: one salon = one account, with the top-bar switcher (no shared multi-branch
+  business for now).
+- Decided 2026-12-15: GST is off by default; the owner turns it on in Business profile with a
+  GSTIN and one rate. Prices are GST-inclusive.
+- Open: WhatsApp provider (Meta Cloud API direct, Gupshup, Interakt, MSG91) — needs a business account.
