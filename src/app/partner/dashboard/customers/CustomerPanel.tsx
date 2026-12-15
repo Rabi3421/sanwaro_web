@@ -17,6 +17,8 @@ import { MOVE_LABEL } from '@/lib/loyalty';
 import { adjustPointsAction } from '../loyalty/actions';
 import { cn } from '@/lib/cn';
 import { setCustomerBlockedAction, updateCustomerAction } from './actions';
+import { setOptOutAction } from '../whatsapp/actions';
+import Toggle from '@/components/ui/Toggle';
 
 const MODE: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
 const STATUS: Record<string, { label: string; tone: 'neutral' | 'danger' | 'warning' }> = {
@@ -233,6 +235,15 @@ export default function CustomerPanel({ customer: c, closeHref, salonName, canMa
 
       {(c.loyalty.enabled || c.loyalty.moves.length > 0) && c.phone && (
         <PointsSection customerId={c.id} loyalty={c.loyalty} canManage={canManage} />
+      )}
+
+      {c.phone && (
+        <WhatsAppSection
+          customerId={c.id}
+          optedOutAt={c.waOptedOutAt}
+          source={c.waOptOutSource}
+          canManage={canManage}
+        />
       )}
 
       {c.holdings.length > 0 && (
@@ -475,6 +486,54 @@ function Mini({ label, value }: { label: string; value: string }) {
     <div className="rounded-xl bg-muted px-2 py-2.5">
       <p className="truncate font-bold tabular-nums text-foreground">{value}</p>
       <p className="text-xs text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+/** Whether Sanwaro may send this client WhatsApp messages (offers, reminders, receipts). */
+function WhatsAppSection({
+  customerId,
+  optedOutAt,
+  source,
+  canManage,
+}: {
+  customerId: string;
+  optedOutAt: Date | null;
+  source: 'REPLY' | 'OWNER' | null;
+  canManage: boolean;
+}) {
+  const router = useRouter();
+  const [on, setOn] = useState(!optedOutAt);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const byReply = !!optedOutAt && source === 'REPLY';
+  return (
+    <div className="mt-6 border-t border-border pt-5">
+      <Toggle
+        checked={on}
+        onChange={(v) =>
+          start(async () => {
+            setError(null);
+            setOn(v);
+            const res = await setOptOutAction(customerId, !v);
+            if (!res.ok) {
+              setOn(!v);
+              return setError(res.error);
+            }
+            router.refresh();
+          })
+        }
+        label="WhatsApp messages"
+        description={
+          byReply
+            ? `They replied STOP ${timeAgo(optedOutAt)}. They can reply START to get messages again.`
+            : on
+              ? 'Gets your offers, booking reminders and receipts on WhatsApp.'
+              : 'Won’t get any WhatsApp messages from Sanwaro.'
+        }
+        disabled={!canManage || pending || byReply}
+      />
+      {error && <p className="mt-2 text-sm font-medium text-danger-foreground">{error}</p>}
     </div>
   );
 }

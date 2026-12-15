@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { sql } from './db';
+import { onReceipt } from './wa';
 import { randomToken } from './crypto';
 import { audit } from './audit';
 import { normalizeIndianPhone } from './phone';
@@ -630,6 +631,7 @@ export async function createSale(
         payments: d.payments,
       },
     });
+    await onReceipt(result.billId);
     return {
       ok: true,
       billId: result.billId,

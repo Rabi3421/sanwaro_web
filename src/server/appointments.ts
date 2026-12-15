@@ -4,6 +4,7 @@ import { sql } from './db';
 import { audit } from './audit';
 import { randomToken } from './crypto';
 import { appUrl, sendSms } from './notify';
+import { onBookingConfirmed } from './wa';
 import { normalizeIndianPhone } from './phone';
 import { bookableStylists, busyOn, chosenServices, salonForBooking } from './booking';
 import {
@@ -221,6 +222,7 @@ export async function ownerBook(
       `${salon.name}: you're booked for ${when} with ${stylist.name}. ${what}, ₹${res.price}. To change it, call ${salon.phone ?? 'the salon'}.`
     );
   await sms(stylist.phone, `New booking ${when}: ${customerName}, ${what}.`);
+  if (d.notify) await onBookingConfirmed(id);
   return { ok: true, id };
 }
 

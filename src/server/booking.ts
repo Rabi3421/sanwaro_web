@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sql } from './db';
 import { audit } from './audit';
 import { appUrl, sendSms } from './notify';
+import { onBookingConfirmed } from './wa';
 import type { SessionUser } from './auth/session';
 import {
   RADIUS_KM,
@@ -415,6 +416,7 @@ export async function createBooking(user: SessionUser, input: unknown): Promise<
       `New booking ${when} with ${stylist?.name ?? 'a stylist'}: ${name}, ${what}, ₹${price}.`,
     ],
   ]);
+  await onBookingConfirmed(id);
   return { ok: true, id };
 }
 

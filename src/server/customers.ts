@@ -240,6 +240,9 @@ export interface CustomerDetail {
   blocked: boolean;
   blockedReason: string | null;
   blockedAt: Date | null;
+  /** When the client stopped WhatsApp messages, and how (REPLY = they sent STOP). */
+  waOptedOutAt: Date | null;
+  waOptOutSource: 'REPLY' | 'OWNER' | null;
   favouriteStylist: string | null;
   /** Packages and memberships bought, live ones first. */
   holdings: Holding[];
@@ -262,7 +265,8 @@ export async function getCustomer(
            seg.visits as "visitCount", seg.spent, seg.first_at as "firstVisitAt", seg.last_at as "lastVisitAt",
            seg.stage, seg.vip, seg.no_show_risk as "noShowRisk", seg.no_shows as "noShows",
            (seg.blocked_at is not null) as blocked, seg.blocked_reason as "blockedReason",
-           seg.blocked_at as "blockedAt"
+           seg.blocked_at as "blockedAt", cu.wa_opted_out_at as "waOptedOutAt",
+           cu.wa_opt_out_source as "waOptOutSource"
     from seg join customers cu on cu.id = seg.id left join users u on u.id = cu.notes_updated_by
     where seg.id = ${customerId}`;
   if (!c) return null;
@@ -499,4 +503,29 @@ export async function importCustomers(
     meta: { added, updated: res.length - added, skipped: skipped.length },
   });
   return { ok: true, added, updated: res.length - added, skipped: skipped.slice(0, 20) };
+}
+
+export interface SegmentMember {
+  id: string;
+  name: string;
+  phone: string;
+  lastAt: Date | null;
+}
+
+/** Clients in a segment who can get WhatsApp messages: not blocked, not opted out. */
+export async function segmentMembers(salonId: string, segment: SegmentKey) {
+  const [members, [skipped]] = await Promise.all([
+    sql<SegmentMember[]>`
+      ${segmented(salonId)}
+      select seg.id, seg.name, seg.phone, seg.last_at as "lastAt"
+      from seg join customers c on c.id = seg.id
+      where seg.blocked_at is null and c.wa_opted_out_at is null and ${segmentCond(segment)}`,
+    sql<{ optedOut: number; blocked: number }[]>`
+      ${segmented(salonId)}
+      select count(*) filter (where c.wa_opted_out_at is not null and seg.blocked_at is null)::int as "optedOut",
+             count(*) filter (where seg.blocked_at is not null)::int as blocked
+      from seg join customers c on c.id = seg.id
+      where ${segmentCond(segment)}`,
+  ]);
+  return { members, skipped };
 }

@@ -43,7 +43,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | Clients | Segments, LTV, repeat rate, block, import/export (Phase 3) | Groups/tags, campaigns: Phase 5 |
 | Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
 | Locations | One salon per membership; `/choose` to switch | Location switcher in the top bar (Phase 1, uses existing memberships). Real multi-branch "business" later |
-| WhatsApp | Notifications print to log | Phase 5 (needs Meta WABA + MSG91/Gupshup account) |
+| WhatsApp | Templates, campaigns, automatic messages, log (Phase 5, test mode until Meta keys are set) | Inbox, chatbot |
 | Home service, banners, blog, subscription | — | Phase 5 |
 
 ## 3. Build phases
@@ -145,10 +145,40 @@ offers/promo codes, loyalty points, reviews with replies.
 
 **Phase 5 — growth**: WhatsApp (templates, campaigns, inbox, bot), home service, app banners,
 reports downloads, notifications, Sanwaro subscription, Hindi UI.
+- WhatsApp templates + campaigns (done 2026-12-15, migration 0024). Meta Cloud API from one
+  Sanwaro business number for every salon (`src/server/whatsapp.ts`: send, queue, webhook;
+  `src/server/wa.ts`: templates, campaigns, automations, dispatcher). Without `META_WA_TOKEN` +
+  `META_WA_PHONE_NUMBER_ID` it runs in **test mode**: messages are logged (`[dev WHATSAPP]`) and
+  marked sent, and submitted templates are approved at once.
+  - Pages under `/partner/dashboard/whatsapp`: Overview (30-day sent/delivered/read/failed,
+    rough Meta charges, opt-outs, message log), Templates (editor with field chips and preview,
+    starters, send for review, copy, ready-made ones), Campaigns (segment from Clients, live
+    count + cost, send now or schedule up to 30 days, progress, stop/cancel, per-campaign log),
+    Automatic messages (on/off, all off by default). Client panel: WhatsApp on/off per client.
+  - Automatic: booking confirmed (online, or by phone when "notify" is ticked), reminder ~3 h
+    before (bookings made earlier than that), receipt after every bill (with the rating link),
+    package/membership ending in ≤7 days, "we miss you" when a regular turned at-risk in the
+    last 2 weeks (10 am–7 pm only). Each is sent once (`wa_messages.dedupe_key`).
+  - Replies STOP/START opt a client out/in (every salon with that number); owners can stop
+    messages for a client but can't override a STOP. Opted-out and blocked clients are skipped
+    when queuing and again at send time.
+  - **To go live**: (1) in Meta Business, create the WABA + number and a system-user token; set
+    `META_WA_TOKEN`, `META_WA_PHONE_NUMBER_ID`, `META_WA_WABA_ID`, `META_WA_APP_SECRET`,
+    `META_WA_VERIFY_TOKEN` (and `META_WA_DISPLAY_NUMBER`); (2) create the 5 built-in templates
+    in Meta with exactly these names, English: `sanwaro_booking_confirmed`,
+    `sanwaro_booking_reminder`, `sanwaro_receipt`, `sanwaro_plan_expiry` (Utility),
+    `sanwaro_win_back` (Marketing) — bodies are in migration 0024, `{field}` → `{{n}}` in order;
+    (3) webhook URL `/api/whatsapp/webhook` subscribed to `messages` and
+    `message_template_status_update`; (4) a scheduler calling `/api/whatsapp/dispatch` every
+    5 minutes with `Authorization: Bearer $CRON_SECRET` (scheduled campaigns, reminders,
+    expiry, win-back, and sending anything still queued).
+  - Not built: inbox / replying to clients, chatbot, recurring campaigns, media/buttons in
+    templates, per-salon numbers, billing salons for message costs, Meta's daily send limits
+    (a new number can reach 250 people a day until verified).
 
 ## 4. Decisions
 - Decided 2026-12-15: one salon = one account, with the top-bar switcher (no shared multi-branch
   business for now).
 - Decided 2026-12-15: GST is off by default; the owner turns it on in Business profile with a
   GSTIN and one rate. Prices are GST-inclusive.
-- Open: WhatsApp provider (Meta Cloud API direct, Gupshup, Interakt, MSG91) — needs a business account.
+- Decided 2026-12-15: WhatsApp through Meta Cloud API directly, from one Sanwaro number.

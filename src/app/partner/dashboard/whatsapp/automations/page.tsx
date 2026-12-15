@@ -1,0 +1,29 @@
+import { requireMembership } from '@/server/auth/roles';
+import { waStatus } from '@/server/whatsapp';
+import { getAutomations } from '@/server/wa';
+import WaHeader from '../WaHeader';
+import AutomationsList from './AutomationsList';
+
+export const metadata = { title: 'Automatic WhatsApp messages' };
+
+export default async function AutomationsPage() {
+  const { membership } = await requireMembership(
+    ['OWNER'],
+    '/partner/dashboard/whatsapp/automations'
+  );
+  const autos = await getAutomations(membership.salonId);
+  return (
+    <>
+      <WaHeader
+        active="/partner/dashboard/whatsapp/automations"
+        live={waStatus().live}
+        text="Sanwaro sends these for you on WhatsApp. Each one goes to a client once, and never to clients who opted out."
+      />
+      <AutomationsList
+        items={autos}
+        salonName={membership.salonName}
+        readOnly={!!membership.viewOnly}
+      />
+    </>
+  );
+}
