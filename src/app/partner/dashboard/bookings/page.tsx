@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import Badge, { type BadgeTone } from '@/components/ui/Badge';
 import Card from '@/components/ui/Card';
+import Icon from '@/components/ui/AppIcon';
 import EmptyState from '@/components/ui/EmptyState';
 import DaySwitcher, { dayTitle } from '@/components/bookings/DaySwitcher';
 import { requireMembership } from '@/server/auth/roles';
@@ -87,12 +88,22 @@ export default async function BookingsPage({
           <h1 className="font-display text-3xl font-semibold text-foreground">Bookings</h1>
           <p className="mt-1 text-muted-foreground">{dayTitle(date, today)}</p>
         </div>
-        <DaySwitcher
-          date={date}
-          today={today}
-          basePath="/partner/dashboard/bookings"
-          keep={{ show: filter.value || undefined, stylist: stylist?.userId }}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <DaySwitcher
+            date={date}
+            today={today}
+            basePath="/partner/dashboard/bookings"
+            keep={{ show: filter.value || undefined, stylist: stylist?.userId }}
+          />
+          {!membership.viewOnly && (
+            <Link
+              href={`/partner/dashboard/calendar?book=1${date > today ? `&date=${date}` : ''}`}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:bg-primary-dark"
+            >
+              <Icon name="PlusIcon" size={16} /> Book
+            </Link>
+          )}
+        </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">

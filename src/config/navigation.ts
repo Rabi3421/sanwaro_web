@@ -91,7 +91,7 @@ export const partnerNav: PartnerNavItem[] = [
     icon: 'CalendarDaysIcon',
     children: [
       { label: 'All bookings', href: '/partner/dashboard/bookings' },
-      { label: 'Day calendar', href: '/partner/dashboard/calendar' },
+      { label: 'Calendar', href: '/partner/dashboard/calendar' },
     ],
   },
   { label: 'POS', href: '/partner/dashboard/pos', icon: 'ShoppingBagIcon' },

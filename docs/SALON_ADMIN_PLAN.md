@@ -34,7 +34,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | Reference feature | Sanwaro today | Gap |
 | --- | --- | --- |
 | Business Summary | Overview (today tiles) + Analytics (range, daily revenue, modes, top services, stylists, hours) | Combine into one Summary: 6-month trends, no-show rate, commission per stylist, payment mix donut. **Phase 1** |
-| Appointments | Bookings list, day Calendar, walk-in Queue | Week view, quick filters, "+ Book" by owner/phone. Phase 3 |
+| Appointments | Bookings list, Day/Week calendar, + Book, check-in / move / cancel / no-show (Phase 3) | Reminders by WhatsApp: Phase 5 |
 | POS | Bill dialog on a queue visit only (services, one discount, one payment mode) | Whole POS. Needs bill lines not tied to a visit, products, split/partial payments, tip, GST. **Phase 2** |
 | Billing | Bills exist (no list page), receipts `/r/<code>`, owner void | **Billing list + invoice view + CSV. Phase 1.** Pay balance / refund come with Phase 2 |
 | Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
@@ -91,7 +91,13 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
   reason (refuses online booking, flagged at POS), CSV import (name / mobile / notes, 5,000 rows,
   existing clients keep their details) and CSV export of any segment. Client panel shows stage,
   lifetime spend incl. product sales, visit gap, and a "we miss you" WhatsApp for at-risk clients.
-- Appointments week view and owner "+ Book".
+- Calendar Day / Week + "+ Book" (done 2026-12-15, no migration): click an empty time or "+ Book"
+  to book a client who phoned (new or existing, services, stylist or any, free times only,
+  today up to 90 days ahead, SMS to the client; source PHONE, status CONFIRMED). Click a booking
+  to check the client in (joins today's queue with a token, keeping their stylist), move it,
+  cancel it (optional SMS) or mark a no-show once its time has started. Week view filters by
+  stylist. Online and desk bookings share the same free-time rules and the database's
+  no-double-booking constraint. Phase 3 is complete.
 
 **Phase 4 — retention**: packages (holdings, sessions), memberships (benefits applied in POS),
 offers/promo codes, loyalty points, reviews with replies.

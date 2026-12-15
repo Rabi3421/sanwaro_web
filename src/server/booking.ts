@@ -185,7 +185,7 @@ export async function getPublicSalon(slug: string): Promise<PublicSalon | null> 
 }
 
 /** People customers can book: stylists (and owners who serve), active accounts only. First names shown. */
-async function bookableStylists(salonId: string) {
+export async function bookableStylists(salonId: string) {
   return sql<{ id: string; name: string }[]>`
     select m.user_id as id, split_part(coalesce(m.display_name, u.name, 'Stylist'), ' ', 1) as name
     from salon_members m join users u on u.id = m.user_id
@@ -196,7 +196,7 @@ async function bookableStylists(salonId: string) {
 
 // ------------------------------------------------------------------ slots
 
-async function salonForBooking(salonId: string) {
+export async function salonForBooking(salonId: string) {
   const [s] = await sql<
     {
       id: string;
@@ -214,18 +214,24 @@ async function salonForBooking(salonId: string) {
   return s ?? null;
 }
 
-async function busyOn(salonId: string, date: string): Promise<BusyTime[]> {
+/** Stylists' booked and in-chair times on a day; `exceptId` leaves out a booking being moved. */
+export async function busyOn(
+  salonId: string,
+  date: string,
+  exceptId: string | null = null
+): Promise<BusyTime[]> {
   const rows = await sql<{ staffId: string; start: Date; end: Date }[]>`
     select staff_id as "staffId", coalesce(started_at, starts_at) as start,
            greatest(ends_at, coalesce(started_at, starts_at) + make_interval(mins => duration_min)) as "end"
     from appointments
     where salon_id = ${salonId} and staff_id is not null
       and status in ('BOOKED', 'CONFIRMED', 'IN_SERVICE')
+      and (${exceptId}::uuid is null or id <> ${exceptId}::uuid)
       and coalesce(service_date, (starts_at at time zone 'Asia/Kolkata')::date) = ${date}::date`;
   return rows.map((r) => ({ staffId: r.staffId, start: r.start.getTime(), end: r.end.getTime() }));
 }
 
-async function chosenServices(salonId: string, serviceIds: string[]) {
+export async function chosenServices(salonId: string, serviceIds: string[]) {
   const ids = [...new Set(serviceIds)].filter((i) => ID.test(i));
   if (ids.length === 0) return null;
   const rows = await sql<{ id: string; name: string; price: number; durationMin: number }[]>`
