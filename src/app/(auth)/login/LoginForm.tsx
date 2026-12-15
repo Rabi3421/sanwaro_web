@@ -257,8 +257,17 @@ function PasswordLogin({ next }: { next?: string }) {
         {pending ? 'Signing in…' : 'Sign in'}
       </Button>
       <p className="text-sm text-muted-foreground">
-        Forgot your password? Sign in with your mobile number instead, then set a new one in
-        Settings.
+        <Link
+          href={
+            id.includes('@')
+              ? `/forgot-password?email=${encodeURIComponent(id.trim())}`
+              : '/forgot-password'
+          }
+          className="font-semibold text-primary-dark hover:underline"
+        >
+          Forgot your password?
+        </Link>{' '}
+        Staff with a Staff ID: ask your salon owner for a new PIN.
       </p>
     </form>
   );

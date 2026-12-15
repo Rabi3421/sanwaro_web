@@ -12,6 +12,7 @@ import {
   startViewAs,
   stopViewAs,
 } from '@/server/admin';
+import { mailTest } from '@/server/onboarding-mail';
 
 const superAdmin = () => requirePlatformRole(['SUPER_ADMIN']);
 
@@ -54,4 +55,14 @@ export async function startViewAsAction(salonId: string) {
 export async function stopViewAsAction() {
   const salonId = await stopViewAs(await superAdmin());
   redirect(salonId ? `/admin/salons/${salonId}` : '/admin/salons');
+}
+
+export async function sendTestEmailAction(to: string) {
+  const me = await requirePlatformRole(['SUPER_ADMIN']);
+  const email = String(to ?? '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    return { ok: false as const, error: 'Enter an email address.' };
+  const res = await mailTest(email, me.id);
+  revalidatePath('/admin/emails');
+  return res;
 }

@@ -20,6 +20,9 @@ import {
 import { serviceCategoryBySlug } from '@/data/serviceCategories';
 import { statusTone } from '../status';
 import ReviewPanel from './ReviewPanel';
+import ResendLogin from './ResendLogin';
+import EmailList from '@/components/admin/EmailList';
+import { applicationEmails, ownerAccountState } from '@/server/email-admin';
 
 export const metadata = { title: 'Review application' };
 
@@ -63,6 +66,11 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
     from audit_log l left join users u on u.id = l.actor_id
     where l.target_type = 'application' and l.target_id = ${id} order by l.created_at`;
 
+  const [emails, owner] = await Promise.all([
+    applicationEmails(id),
+    app.status === 'APPROVED' ? ownerAccountState(id) : null,
+  ]);
+  const isSuper = reviewer.platformRole === 'SUPER_ADMIN';
   const open = app.status === 'IN_REVIEW' || app.status === 'SUBMITTED';
   const blockers = [
     checks.email_clash && `${app.ownerEmail} already belongs to another account. Ask for changes.`,
@@ -245,6 +253,38 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
                   )}
                 </div>
               )}
+            </div>
+          </Card>
+          {owner && (
+            <Card>
+              <CardHeader title="Owner login" />
+              <div className="mt-3 space-y-4 text-sm">
+                <p>
+                  {owner.hasPassword ? (
+                    <Badge tone="success" dot>
+                      Activated
+                    </Badge>
+                  ) : (
+                    <Badge tone="warning" dot>
+                      Not activated yet
+                    </Badge>
+                  )}{' '}
+                  <span className="text-muted-foreground">
+                    {owner.lastLoginAt
+                      ? `Last signed in ${formatDateTime(owner.lastLoginAt)}`
+                      : owner.linkValidUntil
+                        ? `Link works until ${formatDateTime(owner.linkValidUntil)}`
+                        : 'Their link has expired'}
+                  </span>
+                </p>
+                <ResendLogin id={app.id} email={owner.email ?? ''} activated={owner.hasPassword} />
+              </div>
+            </Card>
+          )}
+          <Card>
+            <CardHeader title="Emails to the owner" />
+            <div className="mt-2">
+              <EmailList rows={emails} canOpen={isSuper} />
             </div>
           </Card>
           <Card>

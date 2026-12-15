@@ -6,7 +6,8 @@ import { sql } from '@/server/db';
 import { requireUser } from '@/server/auth/session';
 import { createDraft, getLatestApplication, isEditable } from '@/server/applications';
 import { audit } from '@/server/audit';
-import { sendSms } from '@/server/notify';
+import { trySms } from '@/server/notify';
+import { mailAdminsNewApplication, mailApplicationReceived } from '@/server/onboarding-mail';
 import { clientInfo } from '@/server/request';
 import { STEPS, type Application, type StepKey } from '@/lib/onboarding';
 
@@ -150,10 +151,13 @@ export async function submitApplication(): Promise<SaveResult> {
     targetId: app.id,
     ip,
   });
-  await sendSms(
+  await trySms(
     user.phone,
     `Sanwaro: we received your salon application ${app.refCode}. Our team will verify it within 2 working days.`
   );
+  const sent = (await getLatestApplication(user.id))!;
+  await mailApplicationReceived(sent, user.id, resubmitted);
+  await mailAdminsNewApplication(sent, resubmitted);
   revalidatePath('/partner/register');
   return { ok: true, application: (await getLatestApplication(user.id))! };
 }

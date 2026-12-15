@@ -190,12 +190,20 @@ function StatusView({ app }: { app: Application }) {
         })}
       </ol>
       {approved && (
-        <Link
-          href="/login"
-          className="btn-primary mt-8 inline-flex h-12 items-center rounded-full px-6 text-sm"
-        >
-          Go to sign in
-        </Link>
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <Link
+            href="/login"
+            className="btn-primary inline-flex h-12 items-center rounded-full px-6 text-sm"
+          >
+            Go to sign in
+          </Link>
+          <Link
+            href={`/forgot-password?expired=1${app.ownerEmail ? `&email=${encodeURIComponent(app.ownerEmail)}` : ''}`}
+            className="text-sm font-semibold text-primary-dark hover:underline"
+          >
+            Didn’t get the email? Send a new link
+          </Link>
+        </div>
       )}
     </div>
   );

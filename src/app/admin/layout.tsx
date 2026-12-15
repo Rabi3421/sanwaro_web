@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { requirePlatformRole } from '@/server/auth/session';
 import AdminNav from './AdminNav';
+import { pendingApplications } from '@/server/email-admin';
 
 export const metadata: Metadata = {
   title: { default: 'Sanwaro Admin', template: '%s · Sanwaro Admin' },
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 export default async function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const user = await requirePlatformRole(['SUPER_ADMIN', 'EXECUTIVE'], '/admin');
   const isSuper = user.platformRole === 'SUPER_ADMIN';
+  const pending = await pendingApplications();
 
   return (
     <div className="min-h-screen bg-background text-foreground md:flex">
@@ -28,7 +30,7 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
             </span>
           </Link>
         </div>
-        <AdminNav isSuper={isSuper} />
+        <AdminNav isSuper={isSuper} pending={pending} />
         <div className="hidden border-t border-border p-4 md:mt-auto md:block">
           <p className="truncate text-sm font-semibold text-foreground">
             {user.name ?? user.email ?? user.phone}

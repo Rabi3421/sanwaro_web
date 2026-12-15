@@ -26,15 +26,23 @@ export default async function ActivatePage({ params }: { params: Promise<{ token
           This link has expired
         </h1>
         <p className="mt-3 text-[15px] text-muted-foreground">
-          Activation links work once and expire after 48 hours. You can still sign in with your
-          mobile number, then set a password in Settings.
+          Activation links work once and expire after 48 hours. Get a new one with your email, or
+          sign in with your mobile number and a one-time code.
         </p>
-        <Link
-          href="/login"
-          className="btn-primary mt-8 inline-flex h-12 items-center rounded-full px-6 text-sm"
-        >
-          Go to sign in
-        </Link>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link
+            href="/forgot-password?expired=1"
+            className="btn-primary inline-flex h-12 items-center rounded-full px-6 text-sm"
+          >
+            Email me a new link
+          </Link>
+          <Link
+            href="/login"
+            className="inline-flex h-12 items-center rounded-full border border-border px-6 text-sm font-bold text-foreground hover:bg-muted"
+          >
+            Sign in with mobile
+          </Link>
+        </div>
       </>
     );
   }

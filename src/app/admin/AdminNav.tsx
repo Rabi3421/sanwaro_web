@@ -15,11 +15,12 @@ const items = [
   },
   { href: '/admin/salons', label: 'Salons', icon: 'BuildingStorefrontIcon', superOnly: true },
   { href: '/admin/users', label: 'Accounts', icon: 'UsersIcon', superOnly: true },
+  { href: '/admin/emails', label: 'Emails', icon: 'EnvelopeIcon', superOnly: true },
   { href: '/admin/audit', label: 'Audit log', icon: 'ClipboardDocumentListIcon', superOnly: true },
   { href: '/admin/security', label: 'Security', icon: 'LockClosedIcon', superOnly: false },
 ];
 
-export default function AdminNav({ isSuper }: { isSuper: boolean }) {
+export default function AdminNav({ isSuper, pending = 0 }: { isSuper: boolean; pending?: number }) {
   const path = usePathname();
   return (
     <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:pb-0">
@@ -40,6 +41,14 @@ export default function AdminNav({ isSuper }: { isSuper: boolean }) {
             >
               <Icon name={i.icon} size={18} />
               {i.label}
+              {i.href === '/admin/applications' && pending > 0 && (
+                <span
+                  className="ml-auto rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-white"
+                  aria-label={`${pending} waiting`}
+                >
+                  {pending}
+                </span>
+              )}
             </Link>
           );
         })}

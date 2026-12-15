@@ -1,15 +1,14 @@
 import 'server-only';
 import { sql } from './db';
 import { hashToken, randomToken } from './crypto';
-import { appUrl, sendEmail, sendSms } from './notify';
+import { appUrl, trySms } from './notify';
+import { ACTIVATION_HOURS, mailApproved, mailChangesNeeded, mailRejected } from './onboarding-mail';
 import { audit } from './audit';
 import type { SessionUser } from './auth/session';
 import { getApplication } from './applications';
 import { ensureCategory } from './menu';
 
-const ACTIVATION_HOURS = 48;
-
-export type ReviewResult = { ok: true } | { ok: false; error: string };
+export type ReviewResult = { ok: true; warning?: string } | { ok: false; error: string };
 
 function slugify(s: string) {
   return s
@@ -42,12 +41,21 @@ export async function requestChanges(
   note: string
 ): Promise<ReviewResult> {
   if (note.trim().length < 5) return { ok: false, error: 'Tell the owner what to change.' };
-  const [row] = await sql<{ ref_code: string; phone: string; owner_email: string | null }[]>`
+  const [row] = await sql<
+    {
+      ref_code: string;
+      phone: string;
+      owner_email: string | null;
+      owner_name: string | null;
+      salon_name: string | null;
+      user_id: string;
+    }[]
+  >`
     update salon_applications a set status = 'CHANGES_NEEDED', review_note = ${note.trim()},
       reviewer_id = ${reviewer.id}, reviewed_at = now(), updated_at = now()
     from users u
     where a.id = ${id} and u.id = a.applicant_user_id and a.status in ('SUBMITTED', 'IN_REVIEW')
-    returning a.ref_code, u.phone, a.owner_email`;
+    returning a.ref_code, u.phone, a.owner_email, a.owner_name, a.salon_name, u.id as user_id`;
   if (!row) return { ok: false, error: 'This application is no longer waiting for review.' };
 
   await audit({
@@ -57,19 +65,27 @@ export async function requestChanges(
     targetId: id,
     meta: { note },
   });
-  const link = appUrl('/partner/register');
-  await sendSms(
+  await trySms(
     row.phone,
-    `Sanwaro: please update your application ${row.ref_code}: ${note.trim().slice(0, 80)}. ${link}`
+    `Sanwaro: please update your application ${row.ref_code}: ${note.trim().slice(0, 80)}. ${appUrl('/partner/register')}`
   );
-  if (row.owner_email) {
-    await sendEmail({
-      to: row.owner_email,
-      subject: `Action needed on your Sanwaro application ${row.ref_code}`,
-      text: `Our team reviewed your salon application and needs a small change:\n\n"${note.trim()}"\n\nSign in with your mobile number to update it: ${link}\n\n— Team Sanwaro`,
-    });
-  }
-  return { ok: true };
+  const mail = row.owner_email
+    ? await mailChangesNeeded(
+        {
+          id,
+          refCode: row.ref_code,
+          ownerName: row.owner_name,
+          salonName: row.salon_name,
+          email: row.owner_email,
+          userId: row.user_id,
+        },
+        note.trim(),
+        reviewer.id
+      )
+    : null;
+  return mail && !mail.ok
+    ? { ok: true, warning: `Saved, but the email didn’t go out: ${mail.error}` }
+    : { ok: true };
 }
 
 export async function rejectApplication(
@@ -78,12 +94,21 @@ export async function rejectApplication(
   note: string
 ): Promise<ReviewResult> {
   if (note.trim().length < 5) return { ok: false, error: 'Give the owner a reason.' };
-  const [row] = await sql<{ ref_code: string; phone: string; owner_email: string | null }[]>`
+  const [row] = await sql<
+    {
+      ref_code: string;
+      phone: string;
+      owner_email: string | null;
+      owner_name: string | null;
+      salon_name: string | null;
+      user_id: string;
+    }[]
+  >`
     update salon_applications a set status = 'REJECTED', review_note = ${note.trim()},
       reviewer_id = ${reviewer.id}, reviewed_at = now(), updated_at = now()
     from users u
     where a.id = ${id} and u.id = a.applicant_user_id and a.status in ('SUBMITTED', 'IN_REVIEW')
-    returning a.ref_code, u.phone, a.owner_email`;
+    returning a.ref_code, u.phone, a.owner_email, a.owner_name, a.salon_name, u.id as user_id`;
   if (!row) return { ok: false, error: 'This application is no longer waiting for review.' };
 
   await audit({
@@ -93,18 +118,27 @@ export async function rejectApplication(
     targetId: id,
     meta: { note },
   });
-  await sendSms(
+  await trySms(
     row.phone,
     `Sanwaro: we could not approve your application ${row.ref_code}. Details: ${appUrl('/partner/register')}`
   );
-  if (row.owner_email) {
-    await sendEmail({
-      to: row.owner_email,
-      subject: `Your Sanwaro application ${row.ref_code}`,
-      text: `We’re sorry, we couldn’t approve your salon application.\n\nReason: "${note.trim()}"\n\nIf things change, you can apply again at ${appUrl('/partner/register')}\n\n— Team Sanwaro`,
-    });
-  }
-  return { ok: true };
+  const mail = row.owner_email
+    ? await mailRejected(
+        {
+          id,
+          refCode: row.ref_code,
+          ownerName: row.owner_name,
+          salonName: row.salon_name,
+          email: row.owner_email,
+          userId: row.user_id,
+        },
+        note.trim(),
+        reviewer.id
+      )
+    : null;
+  return mail && !mail.ok
+    ? { ok: true, warning: `Saved, but the email didn’t go out: ${mail.error}` }
+    : { ok: true };
 }
 
 /**
@@ -213,21 +247,131 @@ export async function approveApplication(
     meta: { note: note ?? null },
   });
 
-  const link = outcome.activationToken
-    ? appUrl(`/activate/${outcome.activationToken}`)
-    : appUrl('/login');
-  await sendEmail({
-    to: outcome.email,
-    subject: `${app.salonName} is approved on Sanwaro`,
-    text: outcome.activationToken
-      ? `Hi ${app.ownerName},\n\nGood news: ${app.salonName} is verified and live on Sanwaro.\n\nYour admin login ID: ${outcome.email}\n\nSet your password and open your dashboard (link works once, for ${ACTIVATION_HOURS} hours):\n${link}\n\nYou can also always sign in with your mobile number and a one-time code.\n\n— Team Sanwaro`
-      : `Hi ${app.ownerName},\n\nGood news: ${app.salonName} is verified and live on Sanwaro. Sign in to your dashboard: ${link}\n\n— Team Sanwaro`,
-  });
-  await sendSms(
+  const [salonRow] = await sql<
+    { slug: string }[]
+  >`select slug from salons where id = ${outcome.salonId}`;
+  const mail = await mailApproved(
+    {
+      applicationId: id,
+      userId: outcome.userId,
+      email: outcome.email,
+      ownerName: app.ownerName,
+      salonName: app.salonName!,
+      slug: salonRow?.slug ?? null,
+      activationToken: outcome.activationToken,
+    },
+    reviewer.id
+  );
+  await trySms(
     app.phone,
     `Sanwaro: ${app.salonName} is approved! We emailed your login to ${outcome.email}.`
   );
-  return { ok: true };
+  return mail.ok
+    ? { ok: true }
+    : {
+        ok: true,
+        warning: `The salon is approved, but the email to ${outcome.email} didn’t go out (${mail.error}). Use “Resend login email” once email is set up.`,
+      };
+}
+
+/**
+ * Sends the owner of an approved salon their login again: a fresh one-time link if they
+ * never set a password (older links stop working), else a sign-in link. An admin may fix a
+ * mistyped email at the same time.
+ */
+export async function resendOwnerLogin(
+  id: string,
+  reviewer: SessionUser,
+  newEmail?: string
+): Promise<ReviewResult> {
+  const email = (newEmail ?? '').trim().toLowerCase();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    return { ok: false, error: 'That email doesn’t look right.' };
+  let out: {
+    userId: string;
+    email: string;
+    ownerName: string | null;
+    salonName: string;
+    slug: string | null;
+    token: string | null;
+    changed: boolean;
+  };
+  try {
+    out = await sql.begin(async (tx) => {
+      const [a] = await tx<
+        {
+          user_id: string;
+          email: string | null;
+          name: string | null;
+          password_hash: string | null;
+          salon: string;
+          slug: string | null;
+          status: string;
+        }[]
+      >`select u.id as user_id, u.email, u.name, u.password_hash, a.status,
+               coalesce(s.name, a.salon_name) as salon, s.slug
+        from salon_applications a join users u on u.id = a.applicant_user_id
+        left join salons s on s.id = a.salon_id
+        where a.id = ${id} for update of a`;
+      if (!a || a.status !== 'APPROVED')
+        throw new ReviewError('Only an approved salon’s owner can be sent a login.');
+      let to = a.email;
+      let changed = false;
+      if (email && email !== (a.email ?? '').toLowerCase()) {
+        const [clash] =
+          await tx`select 1 from users where lower(email) = ${email} and id <> ${a.user_id}`;
+        if (clash) throw new ReviewError(`${email} already belongs to another account.`);
+        await tx`update users set email = ${email}, email_verified_at = null, updated_at = now()
+                 where id = ${a.user_id}`;
+        await tx`update salon_applications set owner_email = ${email}, updated_at = now() where id = ${id}`;
+        to = email;
+        changed = true;
+      }
+      if (!to) throw new ReviewError('Add the owner’s email first.');
+      let token: string | null = null;
+      if (!a.password_hash) {
+        await tx`update auth_tokens set used_at = now()
+                 where user_id = ${a.user_id} and purpose = 'ACTIVATE' and used_at is null`;
+        token = randomToken();
+        await tx`
+          insert into auth_tokens (user_id, purpose, token_hash, expires_at)
+          values (${a.user_id}, 'ACTIVATE', ${hashToken(token)}, now() + make_interval(hours => ${ACTIVATION_HOURS}::int))`;
+      }
+      return {
+        userId: a.user_id,
+        email: to,
+        ownerName: a.name,
+        salonName: a.salon,
+        slug: a.slug,
+        token,
+        changed,
+      };
+    });
+  } catch (e) {
+    if (e instanceof ReviewError) return { ok: false, error: e.message };
+    throw e;
+  }
+  await audit({
+    actorId: reviewer.id,
+    action: 'application.login_resent',
+    targetType: 'application',
+    targetId: id,
+    meta: { email: out.email, emailChanged: out.changed, activation: !!out.token },
+  });
+  const mail = await mailApproved(
+    {
+      applicationId: id,
+      userId: out.userId,
+      email: out.email,
+      ownerName: out.ownerName,
+      salonName: out.salonName,
+      slug: out.slug,
+      activationToken: out.token,
+      resent: true,
+    },
+    reviewer.id
+  );
+  return mail.ok ? { ok: true } : { ok: false, error: `The email didn’t go out: ${mail.error}` };
 }
 
 class ReviewError extends Error {}
