@@ -6,6 +6,7 @@ import { audit } from './audit';
 import { normalizeIndianPhone } from './phone';
 import { gstInside, type PosMode } from '@/lib/pos';
 import { qtyUnit } from '@/lib/products';
+import { memberDiscount } from '@/lib/packages';
 
 /**
  * Point of sale. One function, createSale, makes every bill: POS walk-ins, settling a visit
@@ -35,10 +36,15 @@ export function lineCommission(
 }
 
 const lineInput = z.object({
-  kind: z.enum(['SERVICE', 'ITEM']),
+  kind: z.enum(['SERVICE', 'ITEM', 'PACKAGE']),
   serviceId: z.string().uuid().optional(),
   /** An ITEM from the product list; its stock goes down. Without it, a typed-in item. */
   productId: z.string().uuid().optional(),
+  /** A PACKAGE line sells this package or membership; the client gets a holding. */
+  packageId: z.string().uuid().optional(),
+  /** Pay for this line from one of the client's holdings: a session, or the member discount. */
+  holdingId: z.string().uuid().optional(),
+  use: z.enum(['SESSION', 'DISCOUNT']).optional(),
   name: z.string().trim().max(80).optional(),
   qty: z.number().int().min(1, 'Quantity must be at least 1').max(99),
   unitPrice: z.number({ message: 'Enter a price' }).int('Whole rupees only').min(0).max(200000),
@@ -100,7 +106,10 @@ export async function createSale(
   if (d.mode === 'SELL' && d.lines.some((l) => l.kind === 'SERVICE'))
     return { ok: false, error: 'Counter sales are for products only. Use Walk-in for services.' };
   if (d.mode === 'WALK_IN' && !d.lines.some((l) => l.kind === 'SERVICE'))
-    return { ok: false, error: 'Add at least one service, or use Sell only for products.' };
+    return {
+      ok: false,
+      error: 'Add at least one service, or use Sell only for products, packages and memberships.',
+    };
   if (d.mode === 'SETTLE' && !d.appointmentId)
     return { ok: false, error: 'Pick the visit to settle.' };
   for (const l of d.lines) {
@@ -108,6 +117,14 @@ export async function createSale(
     if (l.kind === 'ITEM' && !l.name && !l.productId)
       return { ok: false, error: 'Give every item a name.' };
     if (l.kind === 'SERVICE' && l.productId) return { ok: false, error: 'Pick a service.' };
+    if (l.kind === 'PACKAGE' && (!l.packageId || l.qty !== 1 || l.holdingId))
+      return { ok: false, error: 'Sell one package or membership per line.' };
+    if (l.kind !== 'PACKAGE' && l.packageId) return { ok: false, error: 'Pick a package.' };
+    if (!!l.holdingId !== !!l.use) return { ok: false, error: 'Pick how the client pays.' };
+    if (l.use === 'SESSION' && l.kind !== 'SERVICE')
+      return { ok: false, error: 'Package sessions are for services only.' };
+    if (l.use === 'DISCOUNT' && l.kind === 'ITEM' && !l.productId)
+      return { ok: false, error: 'Member discounts apply to listed products only.' };
     if (l.discount > l.qty * l.unitPrice)
       return { ok: false, error: 'A discount can’t be more than the line’s price.' };
   }
@@ -137,6 +154,38 @@ export async function createSale(
         const [paid] =
           await tx`select 1 from bills where appointment_id = ${appt.id} and voided_at is null`;
         if (paid) throw new SaleError('This visit is already paid.');
+      }
+
+      // ---- who is paying -----------------------------------------------------------
+      let customerId: string | null = appt?.customer_id ?? null;
+      if (!appt) {
+        if (d.customer.type === 'EXISTING') {
+          const [c] = await tx<{ id: string }[]>`
+            select id from customers where id = ${d.customer.id} and salon_id = ${salonId}`;
+          if (!c) throw new SaleError('That customer was not found.');
+          customerId = c.id;
+        } else if (d.customer.type === 'NEW' && (newPhone || d.customer.name)) {
+          const name = d.customer.name || null;
+          if (newPhone) {
+            const [c] = await tx<{ id: string }[]>`
+              insert into customers (salon_id, phone, name, user_id)
+              values (${salonId}, ${newPhone}, ${name ?? 'Walk-in'}, (select id from users where phone = ${newPhone}))
+              on conflict (salon_id, phone) where phone is not null
+              do update set name = coalesce(${name}, customers.name), updated_at = now()
+              returning id`;
+            customerId = c.id;
+          } else {
+            const [c] = await tx<{ id: string }[]>`
+              insert into customers (salon_id, name) values (${salonId}, ${name}) returning id`;
+            customerId = c.id;
+          }
+        }
+        // A service visit always belongs to someone, even an anonymous walk-in.
+        if (!customerId && d.mode === 'WALK_IN') {
+          const [c] = await tx<{ id: string }[]>`
+            insert into customers (salon_id, name) values (${salonId}, 'Walk-in') returning id`;
+          customerId = c.id;
+        }
       }
 
       // ---- what is being sold ---------------------------------------------------------
@@ -195,6 +244,101 @@ export async function createSale(
           );
       }
 
+      // Plans being sold: they become the client's holdings, so the client must be known.
+      const planIds = [...new Set(d.lines.filter((l) => l.packageId).map((l) => l.packageId!))];
+      type PlanRow = {
+        id: string;
+        kind: string;
+        name: string;
+        validity_days: number | null;
+        service_discount_pct: number;
+        product_discount_pct: number;
+        priority_booking: boolean;
+        active: boolean;
+        items: { service_id: string; name: string; sessions: number }[];
+      };
+      const plans = planIds.length
+        ? await tx<PlanRow[]>`
+            select p.id, p.kind, p.name, p.validity_days, p.service_discount_pct, p.product_discount_pct,
+                   p.priority_booking, p.active,
+                   coalesce((select json_agg(json_build_object('service_id', i.service_id, 'name', s.name,
+                                                               'sessions', i.sessions))
+                             from package_items i join services s on s.id = i.service_id
+                             where i.package_id = p.id), '[]'::json) as items
+            from packages p where p.salon_id = ${salonId} and p.id = any(${planIds}::uuid[])`
+        : [];
+      if (plans.length !== planIds.length)
+        throw new SaleError('Some packages are not on your list any more. Refresh the page.');
+      const plan = new Map(plans.map((p) => [p.id, p]));
+      for (const p of plans)
+        if (!p.active) throw new SaleError(`${p.name} is no longer sold. Refresh the page.`);
+      if (plans.length) {
+        const [c] = customerId
+          ? await tx<
+              { phone: string | null }[]
+            >`select phone from customers where id = ${customerId}`
+          : [];
+        if (!c?.phone)
+          throw new SaleError(
+            'A package or membership belongs to a client. Pick the client, or add their name and mobile number.'
+          );
+      }
+
+      // Holdings the client is paying with: theirs, live, and (for sessions) not used up.
+      const holdingIds = [...new Set(d.lines.filter((l) => l.holdingId).map((l) => l.holdingId!))];
+      type HoldingRow = {
+        id: string;
+        name: string;
+        customer_id: string;
+        live: boolean;
+        service_discount_pct: number;
+        product_discount_pct: number;
+      };
+      const holdings = holdingIds.length
+        ? await tx<HoldingRow[]>`
+            select id, name, customer_id, service_discount_pct, product_discount_pct,
+                   (cancelled_at is null and (expires_at is null or expires_at > now())) as live
+            from holdings where salon_id = ${salonId} and id = any(${holdingIds}::uuid[])
+            order by id for update`
+        : [];
+      const holding = new Map(holdings.map((h) => [h.id, h]));
+      for (const id of holdingIds) {
+        const h = holding.get(id);
+        if (!h || h.customer_id !== customerId)
+          throw new SaleError(
+            'That package or membership belongs to another client. Refresh the page.'
+          );
+        if (!h.live) throw new SaleError(`${h.name} has expired or was cancelled.`);
+      }
+      const sessionsWanted = new Map<
+        string,
+        { holdingId: string; serviceId: string; qty: number }
+      >();
+      for (const l of d.lines) {
+        if (l.use !== 'SESSION') continue;
+        const k = `${l.holdingId}:${l.serviceId}`;
+        const cur = sessionsWanted.get(k) ?? {
+          holdingId: l.holdingId!,
+          serviceId: l.serviceId!,
+          qty: 0,
+        };
+        cur.qty += l.qty;
+        sessionsWanted.set(k, cur);
+      }
+      for (const w of sessionsWanted.values()) {
+        const [left] = await tx<{ left: number; name: string }[]>`
+          select sessions - used as left, name from holding_items
+          where holding_id = ${w.holdingId} and service_id = ${w.serviceId}`;
+        const h = holding.get(w.holdingId)!;
+        if (!left) throw new SaleError(`${h.name} doesn’t include this service.`);
+        if (left.left < w.qty)
+          throw new SaleError(
+            left.left === 0
+              ? `No ${left.name} sessions left on ${h.name}.`
+              : `Only ${left.left} ${left.name} session${left.left === 1 ? '' : 's'} left on ${h.name}.`
+          );
+      }
+
       const members = await tx<{ user_id: string; pct: number }[]>`
         select user_id, commission_pct::float8 as pct from salon_members
         where salon_id = ${salonId} and active and removed_at is null`;
@@ -206,30 +350,51 @@ export async function createSale(
           l.kind === 'ITEM' ? null : l.staffId === undefined ? (appt?.staff_id ?? null) : l.staffId;
         if (staffId && !pctOf.has(staffId))
           throw new SaleError('One of the stylists is no longer on your team.');
-        const total = l.qty * l.unitPrice - l.discount;
+        const gross = l.qty * l.unitPrice;
+        // A session from a package covers the whole line; a member gets at least their discount.
+        const h = l.holdingId ? holding.get(l.holdingId)! : null;
+        const memberPct = !h
+          ? 0
+          : l.kind === 'SERVICE'
+            ? h.service_discount_pct
+            : h.product_discount_pct;
+        if (l.use === 'DISCOUNT' && memberPct <= 0)
+          throw new SaleError(`${h!.name} gives no discount on this.`);
+        const discount =
+          l.use === 'SESSION'
+            ? gross
+            : l.use === 'DISCOUNT'
+              ? Math.max(l.discount, memberDiscount(gross, memberPct))
+              : l.discount;
+        const total = gross - discount;
         const tax = gstInside(total, rate);
         const pct = staffId ? (pctOf.get(staffId) ?? 0) : 0;
+        // The stylist still earns on a prepaid session, on what the session is worth.
+        const earnOn = l.use === 'SESSION' ? gross - gstInside(gross, rate) : total - tax;
         return {
           position: i,
           kind: l.kind,
           serviceId: l.kind === 'SERVICE' ? l.serviceId! : null,
           productId: l.kind === 'ITEM' ? (l.productId ?? null) : null,
+          packageId: l.kind === 'PACKAGE' ? l.packageId! : null,
+          holdingId: l.holdingId ?? null,
+          use: l.use ?? null,
           name:
             l.kind === 'SERVICE'
               ? svc.get(l.serviceId!)!.name
-              : l.productId
-                ? prod.get(l.productId)!.name
-                : l.name!,
+              : l.kind === 'PACKAGE'
+                ? plan.get(l.packageId!)!.name
+                : l.productId
+                  ? prod.get(l.productId)!.name
+                  : l.name!,
           qty: l.qty,
           unitPrice: l.unitPrice,
-          discount: l.discount,
+          discount,
           total,
           tax,
           staffId,
           commission:
-            l.kind === 'SERVICE'
-              ? lineCommission(svc.get(l.serviceId!)!, pct, l.qty, total - tax)
-              : 0,
+            l.kind === 'SERVICE' ? lineCommission(svc.get(l.serviceId!)!, pct, l.qty, earnOn) : 0,
           pct,
         };
       });
@@ -245,38 +410,6 @@ export async function createSale(
       const status = paid === due ? 'PAID' : paid > 0 ? 'PARTIAL' : 'DUE';
       const mainMode =
         [...d.payments].sort((a, b) => b.amount - a.amount)[0]?.mode ?? (due === 0 ? 'CASH' : null);
-
-      // ---- who is paying -----------------------------------------------------------
-      let customerId: string | null = appt?.customer_id ?? null;
-      if (!appt) {
-        if (d.customer.type === 'EXISTING') {
-          const [c] = await tx<{ id: string }[]>`
-            select id from customers where id = ${d.customer.id} and salon_id = ${salonId}`;
-          if (!c) throw new SaleError('That customer was not found.');
-          customerId = c.id;
-        } else if (d.customer.type === 'NEW' && (newPhone || d.customer.name)) {
-          const name = d.customer.name || null;
-          if (newPhone) {
-            const [c] = await tx<{ id: string }[]>`
-              insert into customers (salon_id, phone, name, user_id)
-              values (${salonId}, ${newPhone}, ${name ?? 'Walk-in'}, (select id from users where phone = ${newPhone}))
-              on conflict (salon_id, phone) where phone is not null
-              do update set name = coalesce(${name}, customers.name), updated_at = now()
-              returning id`;
-            customerId = c.id;
-          } else {
-            const [c] = await tx<{ id: string }[]>`
-              insert into customers (salon_id, name) values (${salonId}, ${name}) returning id`;
-            customerId = c.id;
-          }
-        }
-        // A service visit always belongs to someone, even an anonymous walk-in.
-        if (!customerId && d.mode === 'WALK_IN') {
-          const [c] = await tx<{ id: string }[]>`
-            insert into customers (salon_id, name) values (${salonId}, 'Walk-in') returning id`;
-          customerId = c.id;
-        }
-      }
 
       // ---- the visit record (roadmap rule: every walk-in is a booking row) -----------
       const svcLines = lines.filter((l) => l.kind === 'SERVICE');
@@ -355,11 +488,31 @@ export async function createSale(
 
       for (const l of lines) {
         await tx`
-          insert into bill_items (bill_id, salon_id, position, kind, service_id, product_id, name, qty,
-                                  unit_price, discount, total, tax, staff_id, commission)
-          values (${bill.id}, ${salonId}, ${l.position}, ${l.kind}, ${l.serviceId}, ${l.productId}, ${l.name}, ${l.qty}::int,
-                  ${l.unitPrice}::int, ${l.discount}::int, ${l.total}::int, ${l.tax}::int, ${l.staffId},
-                  ${l.commission}::int)`;
+          insert into bill_items (bill_id, salon_id, position, kind, service_id, product_id, package_id,
+                                  holding_id, name, qty, unit_price, discount, total, tax, staff_id, commission)
+          values (${bill.id}, ${salonId}, ${l.position}, ${l.kind}, ${l.serviceId}, ${l.productId}, ${l.packageId},
+                  ${l.holdingId}, ${l.name}, ${l.qty}::int, ${l.unitPrice}::int, ${l.discount}::int, ${l.total}::int,
+                  ${l.tax}::int, ${l.staffId}, ${l.commission}::int)`;
+      }
+      for (const w of sessionsWanted.values()) {
+        await tx`update holding_items set used = used + ${w.qty}::int
+                 where holding_id = ${w.holdingId} and service_id = ${w.serviceId}`;
+        await tx`insert into redemptions (salon_id, holding_id, service_id, bill_id, qty)
+                 values (${salonId}, ${w.holdingId}, ${w.serviceId}, ${bill.id}, ${w.qty}::int)`;
+      }
+      for (const l of lines) {
+        if (!l.packageId) continue;
+        const p = plan.get(l.packageId)!;
+        const [h] = await tx<{ id: string }[]>`
+          insert into holdings (salon_id, customer_id, package_id, kind, name, price, bill_id, expires_at,
+                                service_discount_pct, product_discount_pct, priority_booking, created_by)
+          values (${salonId}, ${customerId}, ${p.id}, ${p.kind}, ${p.name}, ${l.total}::int, ${bill.id},
+                  ${p.validity_days === null ? null : sql`now() + make_interval(days => ${p.validity_days}::int)`},
+                  ${p.service_discount_pct}, ${p.product_discount_pct}, ${p.priority_booking}, ${actorId})
+          returning id`;
+        for (const it of p.items)
+          await tx`insert into holding_items (holding_id, service_id, name, sessions)
+                   values (${h.id}, ${it.service_id}, ${it.name}, ${it.sessions}::int)`;
       }
       for (const [productId, n] of wanted) {
         const after = prod.get(productId)!.stock - n;
@@ -499,22 +652,34 @@ export interface PosVisit {
   id: string;
   token: number | null;
   status: string;
+  customerId: string | null;
   customerName: string;
   phone: string | null;
   staffId: string | null;
   source: string;
   lines: { serviceId: string; name: string; price: number }[];
 }
+export interface PosPlan {
+  id: string;
+  kind: 'PACKAGE' | 'MEMBERSHIP';
+  name: string;
+  price: number;
+  validityDays: number | null;
+  serviceDiscountPct: number;
+  productDiscountPct: number;
+  items: { serviceId: string; name: string; sessions: number; price: number }[];
+}
 export interface PosData {
   salon: { name: string; gstEnabled: boolean; gstRate: number; upiId: string | null };
   services: PosService[];
   products: PosProduct[];
+  plans: PosPlan[];
   staff: PosStaff[];
   toSettle: PosVisit[];
 }
 
 export async function getPosData(salonId: string): Promise<PosData> {
-  const [[salon], services, products, staff, toSettle] = await Promise.all([
+  const [[salon], services, products, staff, toSettle, plans] = await Promise.all([
     sql<PosData['salon'][]>`
       select name, gst_enabled as "gstEnabled", gst_rate::float8 as "gstRate", upi_id as "upiId"
       from salons where id = ${salonId}`,
@@ -538,7 +703,8 @@ export async function getPosData(salonId: string): Promise<PosData> {
       order by name`,
     // Visits from today and the last 2 days that are done (or in the chair) but not paid.
     sql<PosVisit[]>`
-      select a.id, a.token, a.status, coalesce(c.name, 'Walk-in') as "customerName", c.phone,
+      select a.id, a.token, a.status, a.customer_id as "customerId",
+             coalesce(c.name, 'Walk-in') as "customerName", c.phone,
              a.staff_id as "staffId", a.source,
              coalesce((select json_agg(json_build_object('serviceId', x.service_id, 'name', s.name, 'price', x.price)
                                        order by s.name)
@@ -550,8 +716,17 @@ export async function getPosData(salonId: string): Promise<PosData> {
         and not exists (select 1 from bills b where b.appointment_id = a.id and b.voided_at is null)
       order by coalesce(a.finished_at, a.started_at) desc nulls last
       limit 40`,
+    sql<PosPlan[]>`
+      select p.id, p.kind, p.name, p.price, p.validity_days as "validityDays",
+             p.service_discount_pct as "serviceDiscountPct", p.product_discount_pct as "productDiscountPct",
+             coalesce((select json_agg(json_build_object('serviceId', i.service_id, 'name', s.name,
+                                                         'sessions', i.sessions, 'price', s.price) order by s.name)
+                       from package_items i join services s on s.id = i.service_id
+                       where i.package_id = p.id), '[]'::json) as items
+      from packages p where p.salon_id = ${salonId} and p.active
+      order by p.kind, p.price, lower(p.name)`,
   ]);
-  return { salon, services, products, staff, toSettle };
+  return { salon, services, products, plans, staff, toSettle };
 }
 
 export interface CustomerHit {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sql } from './db';
 import { audit } from './audit';
 import { normalizeIndianPhone } from './phone';
+import { customerHoldings, type Holding } from './packages';
 import { SEG, SEGMENTS, isSegment, type SegmentKey, type Stage } from '@/lib/clients';
 
 /**
@@ -239,6 +240,8 @@ export interface CustomerDetail {
   blockedReason: string | null;
   blockedAt: Date | null;
   favouriteStylist: string | null;
+  /** Packages and memberships bought, live ones first. */
+  holdings: Holding[];
 }
 
 export async function getCustomer(
@@ -246,7 +249,7 @@ export async function getCustomer(
   customerId: string
 ): Promise<CustomerDetail | null> {
   const [c] = await sql<
-    Omit<CustomerDetail, 'visits' | 'favouriteStylist' | 'avgBill' | 'avgGapDays'>[]
+    Omit<CustomerDetail, 'visits' | 'favouriteStylist' | 'avgBill' | 'avgGapDays' | 'holdings'>[]
   >`
     ${segmented(salonId)}
     select seg.id, seg.name, seg.phone, coalesce(seg.notes, '') as notes,
@@ -284,6 +287,7 @@ export async function getCustomer(
     ) x
     order by date desc
     limit 100`;
+  const holdings = await customerHoldings(salonId, customerId);
   const done = visits.filter((v) => v.status === 'COMPLETED');
   const counts = new Map<string, number>();
   for (const v of done) if (v.stylist) counts.set(v.stylist, (counts.get(v.stylist) ?? 0) + 1);
@@ -298,6 +302,7 @@ export async function getCustomer(
     avgBill: c.visitCount ? Math.round(c.spent / c.visitCount) : 0,
     avgGapDays: c.visitCount >= 2 ? Math.round(span / (c.visitCount - 1)) : null,
     favouriteStylist: fav && done.length >= 2 ? fav[0] : null,
+    holdings,
   };
 }
 

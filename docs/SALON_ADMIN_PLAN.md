@@ -38,7 +38,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | POS | Bill dialog on a queue visit only (services, one discount, one payment mode) | Whole POS. Needs bill lines not tied to a visit, products, split/partial payments, tip, GST. **Phase 2** |
 | Billing | Bills exist (no list page), receipts `/r/<code>`, owner void | **Billing list + invoice view + CSV. Phase 1.** Pay balance / refund come with Phase 2 |
 | Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
-| Products / Packages / Memberships | Products with stock (Phase 3) | Packages, memberships: Phase 4 |
+| Products / Packages / Memberships | Products with stock (Phase 3); packages and memberships (Phase 4) | Gift cards, prepaid wallet later |
 | Offers / Loyalty / Reviews | Reviews "Soon" | Phase 4 |
 | Clients | Segments, LTV, repeat rate, block, import/export (Phase 3) | Groups/tags, campaigns: Phase 5 |
 | Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
@@ -101,6 +101,17 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 
 **Phase 4 — retention**: packages (holdings, sessions), memberships (benefits applied in POS),
 offers/promo codes, loyalty points, reviews with replies.
+- Packages and memberships (done 2026-12-15, migration 0020). `packages` + `package_items` are
+  the plans; selling one (a PACKAGE bill line, client with a phone required) creates a `holding`
+  that copies the plan's price, sessions, discounts and expiry, so editing a plan never changes
+  what was sold. A service line can use a session (`redemptions`, line total ₹0, stylist still
+  earns commission on the session's value) or the member % (services / products). The POS loads
+  the client's wallet and applies the best benefit per line; the owner can switch it. Voiding the
+  bill gives sessions back / cancels the holdings it sold (refused while a sold package's sessions
+  are used on another live bill). Pages `/partner/dashboard/packages` and `/memberships`: plans
+  (create, edit, hide, delete if never sold) and a Clients tab (active / expired / used up). The
+  client panel lists holdings. Not built: extending or cancelling a holding by hand, priority
+  booking only shows as a label, expiry reminders (Phase 5 WhatsApp).
 
 **Phase 5 — growth**: WhatsApp (templates, campaigns, inbox, bot), home service, app banners,
 reports downloads, notifications, Sanwaro subscription, Hindi UI.

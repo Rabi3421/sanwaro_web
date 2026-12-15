@@ -17,14 +17,29 @@ import {
   type PosMode,
 } from '@/lib/pos';
 import { qtyUnit, stockState } from '@/lib/products';
-import type { CustomerHit, PosData, PosVisit } from '@/server/pos';
-import { createSaleAction, searchCustomersAction } from './actions';
+import {
+  daysLeft,
+  memberDiscount,
+  savingPct,
+  validityLabel,
+  type BenefitUse,
+  type PlanKind,
+} from '@/lib/packages';
+import type { CustomerHit, PosData, PosPlan, PosVisit } from '@/server/pos';
+import type { Holding } from '@/server/packages';
+import { createSaleAction, searchCustomersAction, walletAction } from './actions';
 
 interface CartLine {
   key: string;
-  kind: 'SERVICE' | 'ITEM';
+  kind: 'SERVICE' | 'ITEM' | 'PACKAGE';
   serviceId?: string;
   productId?: string;
+  /** A PACKAGE line: the package or membership being sold. */
+  packageId?: string;
+  planKind?: PlanKind;
+  /** Paid from one of the client's holdings: a prepaid session or the member discount. */
+  holdingId?: string;
+  use?: BenefitUse;
   /** For a product: how many are in stock, the most this line can sell. */
   maxQty?: number;
   name: string;
@@ -56,6 +71,77 @@ let seq = 0;
 const key = () => `k${++seq}`;
 const toInt = (v: string) => (v === '' ? 0 : Math.max(0, Math.floor(Number(v) || 0)));
 
+interface Benefit {
+  holdingId: string;
+  use: BenefitUse;
+  label: string;
+  /** SESSION: sessions this line can still take; DISCOUNT: the member %. */
+  left?: number;
+  pct?: number;
+}
+
+/** Sessions of a service left on a holding, less what other cart lines already take. */
+function sessionsLeft(h: Holding, serviceId: string, cart: CartLine[], except?: string) {
+  const item = h.items.find((i) => i.serviceId === serviceId);
+  if (!item) return 0;
+  const taken = cart
+    .filter(
+      (l) =>
+        l.key !== except && l.holdingId === h.id && l.use === 'SESSION' && l.serviceId === serviceId
+    )
+    .reduce((a, l) => a + l.qty, 0);
+  return item.sessions - item.used - taken;
+}
+
+/** The ways a line can be paid for from the client's wallet. */
+function benefitsFor(line: CartLine, wallet: Holding[], cart: CartLine[]): Benefit[] {
+  const out: Benefit[] = [];
+  if (line.kind === 'SERVICE' && line.serviceId) {
+    for (const h of wallet) {
+      const left = sessionsLeft(h, line.serviceId, cart, line.key);
+      if (left > 0 || (line.holdingId === h.id && line.use === 'SESSION'))
+        out.push({
+          holdingId: h.id,
+          use: 'SESSION',
+          left,
+          label: `${h.name}: use a session (${Math.max(left, 0)} left)`,
+        });
+    }
+  }
+  if (line.kind !== 'PACKAGE' && (line.kind === 'SERVICE' || line.productId)) {
+    for (const h of wallet) {
+      const pct = line.kind === 'SERVICE' ? h.serviceDiscountPct : h.productDiscountPct;
+      if (pct > 0)
+        out.push({ holdingId: h.id, use: 'DISCOUNT', pct, label: `${h.name}: ${pct}% off` });
+    }
+  }
+  return out;
+}
+
+/** Use a session when one covers the line, otherwise the best member discount. */
+function autoBenefit(line: CartLine, wallet: Holding[], cart: CartLine[]): CartLine {
+  const options = benefitsFor(line, wallet, cart);
+  const pick =
+    options.find((o) => o.use === 'SESSION' && (o.left ?? 0) >= line.qty) ??
+    options.filter((o) => o.use === 'DISCOUNT').sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))[0];
+  return pick
+    ? { ...line, holdingId: pick.holdingId, use: pick.use }
+    : { ...line, holdingId: undefined, use: undefined };
+}
+
+/** The discount the line really gets, the way the server works it out. */
+function lineDiscount(l: CartLine, wallet: Holding[]) {
+  const gross = l.qty * l.unitPrice;
+  const own = Math.min(l.discount, gross);
+  if (l.use === 'SESSION') return gross;
+  if (l.use === 'DISCOUNT') {
+    const h = wallet.find((x) => x.id === l.holdingId);
+    const pct = !h ? 0 : l.kind === 'SERVICE' ? h.serviceDiscountPct : h.productDiscountPct;
+    return Math.max(own, memberDiscount(gross, pct));
+  }
+  return own;
+}
+
 const MODE_TILES: { value: PosMode | 'BOOK'; label: string; icon: string; text: string }[] = [
   { value: 'WALK_IN', label: 'Walk-in', icon: 'UserPlusIcon', text: 'Bill a service done now' },
   {
@@ -64,7 +150,12 @@ const MODE_TILES: { value: PosMode | 'BOOK'; label: string; icon: string; text: 
     icon: 'ClipboardDocumentCheckIcon',
     text: 'From the queue or a booking',
   },
-  { value: 'SELL', label: 'Sell only', icon: 'ShoppingBagIcon', text: 'Products over the counter' },
+  {
+    value: 'SELL',
+    label: 'Sell only',
+    icon: 'ShoppingBagIcon',
+    text: 'Products, packages, memberships',
+  },
   { value: 'BOOK', label: 'Book & collect', icon: 'CalendarDaysIcon', text: 'Coming soon' },
 ];
 
@@ -84,8 +175,47 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
   const [error, setError] = useState('');
   const [done, setDone] = useState<Done | null>(null);
   const [pending, start] = useTransition();
+  const [wallet, setWallet] = useState<Holding[]>([]);
 
-  const totals = cartTotals(cart, toInt(tip), gstRate);
+  // The client's live packages and memberships, loaded when the client is known.
+  const clientId =
+    mode === 'SETTLE'
+      ? (visit?.customerId ?? null)
+      : customer.type === 'EXISTING'
+        ? customer.id
+        : null;
+  useEffect(() => {
+    let alive = true;
+    const apply = (w: Holding[]) => {
+      if (!alive) return;
+      setWallet(w);
+      setCart((c) => {
+        const next: CartLine[] = [];
+        for (const l of c) {
+          const keep = l.holdingId && w.some((h) => h.id === l.holdingId);
+          next.push(keep ? l : autoBenefit(l, w, next));
+        }
+        return next;
+      });
+    };
+    if (!clientId) apply([]);
+    else walletAction(clientId).then(apply, () => apply([]));
+    return () => {
+      alive = false;
+    };
+  }, [clientId]);
+
+  const clientPhone =
+    mode === 'SETTLE'
+      ? (visit?.phone ?? null)
+      : customer.type === 'EXISTING'
+        ? customer.phone
+        : customer.type === 'NEW'
+          ? customer.phone.trim() || null
+          : null;
+
+  const priced = cart.map((l) => ({ ...l, discount: lineDiscount(l, wallet) }));
+  const totals = cartTotals(priced, toInt(tip), gstRate);
   const paid = payments.reduce((a, p) => a + toInt(p.amount), 0);
   const balance = totals.due - paid;
 
@@ -110,20 +240,23 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
     const s = data.services.find((x) => x.id === id)!;
     setCart((c) => {
       const same = c.find((l) => l.serviceId === id && l.staffId === defaultStaff);
-      if (same) return c.map((l) => (l === same ? { ...l, qty: Math.min(99, l.qty + 1) } : l));
-      return [
-        ...c,
-        {
-          key: key(),
-          kind: 'SERVICE',
-          serviceId: id,
-          name: s.name,
-          qty: 1,
-          unitPrice: s.price,
-          discount: 0,
-          staffId: defaultStaff,
-        },
-      ];
+      if (same) {
+        // One more of a prepaid service only while the package still covers it.
+        const h = same.use === 'SESSION' ? wallet.find((x) => x.id === same.holdingId) : null;
+        if (!h || sessionsLeft(h, id, c, same.key) > same.qty)
+          return c.map((l) => (l === same ? { ...l, qty: Math.min(99, l.qty + 1) } : l));
+      }
+      const line: CartLine = {
+        key: key(),
+        kind: 'SERVICE',
+        serviceId: id,
+        name: s.name,
+        qty: 1,
+        unitPrice: s.price,
+        discount: 0,
+        staffId: defaultStaff,
+      };
+      return [...c, autoBenefit(line, wallet, c)];
     });
   };
 
@@ -134,21 +267,41 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
       if (same)
         return c.map((l) => (l === same ? { ...l, qty: Math.min(p.stock, 99, l.qty + 1) } : l));
       if (p.stock < 1) return c;
-      return [
-        ...c,
-        {
-          key: key(),
-          kind: 'ITEM',
-          productId: id,
-          maxQty: p.stock,
-          name: p.name,
-          qty: 1,
-          unitPrice: p.price,
-          discount: 0,
-          staffId: null,
-        },
-      ];
+      const line: CartLine = {
+        key: key(),
+        kind: 'ITEM',
+        productId: id,
+        maxQty: p.stock,
+        name: p.name,
+        qty: 1,
+        unitPrice: p.price,
+        discount: 0,
+        staffId: null,
+      };
+      return [...c, autoBenefit(line, wallet, c)];
     });
+  };
+
+  const addPlan = (id: string) => {
+    const p = data.plans.find((x) => x.id === id)!;
+    setCart((c) =>
+      c.some((l) => l.packageId === id)
+        ? c
+        : [
+            ...c,
+            {
+              key: key(),
+              kind: 'PACKAGE',
+              packageId: id,
+              planKind: p.kind,
+              name: p.name,
+              qty: 1,
+              unitPrice: p.price,
+              discount: 0,
+              staffId: null,
+            },
+          ]
+    );
   };
 
   const addItem = (name: string, price: number, qty: number) =>
@@ -163,17 +316,22 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
   const pickVisit = (v: PosVisit) => {
     setVisit(v);
     setPayments([]);
+    const lines: CartLine[] = v.lines.map((l) => ({
+      key: key(),
+      kind: 'SERVICE' as const,
+      serviceId: l.serviceId,
+      name: l.name,
+      qty: 1,
+      unitPrice: l.price,
+      discount: 0,
+      staffId: v.staffId,
+    }));
+    // Same client as before: their wallet is already loaded, so apply it now. A new client's
+    // benefits are applied when their wallet loads.
     setCart(
-      v.lines.map((l) => ({
-        key: key(),
-        kind: 'SERVICE' as const,
-        serviceId: l.serviceId,
-        name: l.name,
-        qty: 1,
-        unitPrice: l.price,
-        discount: 0,
-        staffId: v.staffId,
-      }))
+      v.customerId && v.customerId === clientId
+        ? lines.reduce<CartLine[]>((acc, l) => [...acc, autoBenefit(l, wallet, acc)], [])
+        : lines
     );
   };
 
@@ -187,6 +345,10 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
     if (!cart.length) return setError('Add something to the bill first.');
     if (balance < 0) return setError('Payments add up to more than the bill.');
     if (mode === 'SETTLE' && !visit) return setError('Pick the visit to settle.');
+    if (cart.some((l) => l.kind === 'PACKAGE') && !clientPhone)
+      return setError(
+        'A package or membership belongs to a client. Pick the client, or add their name and mobile number.'
+      );
     if (
       balance > 0 &&
       !confirm(
@@ -210,10 +372,13 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
           kind: l.kind,
           serviceId: l.serviceId,
           productId: l.productId,
+          packageId: l.packageId,
+          holdingId: l.holdingId,
+          use: l.use,
           name: l.kind === 'ITEM' && !l.productId ? l.name : undefined,
           qty: l.qty,
           unitPrice: l.unitPrice,
-          discount: Math.min(l.discount, l.qty * l.unitPrice),
+          discount: l.use === 'SESSION' ? 0 : Math.min(l.discount, l.qty * l.unitPrice),
           staffId: l.kind === 'SERVICE' ? l.staffId : undefined,
         })),
         tip: toInt(tip),
@@ -296,6 +461,8 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
           <CustomerPicker customer={customer} onChange={setCustomer} />
         )}
 
+        {wallet.length > 0 && <WalletCard wallet={wallet} />}
+
         <Catalog
           data={data}
           mode={mode}
@@ -304,6 +471,8 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
           setDefaultStaff={setDefaultStaff}
           onService={addService}
           onProduct={addProduct}
+          onPlan={addPlan}
+          canHold={!!clientPhone}
           inCart={cart}
           onItem={addItem}
           disabled={mode === 'SETTLE' && !visit}
@@ -343,6 +512,9 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
                 <CartRow
                   key={l.key}
                   line={l}
+                  discount={lineDiscount(l, wallet)}
+                  benefits={benefitsFor(l, wallet, cart)}
+                  plan={l.packageId ? data.plans.find((p) => p.id === l.packageId) : undefined}
                   staff={data.staff}
                   gstRate={gstRate}
                   onChange={(patch) => {
@@ -749,6 +921,8 @@ function Catalog({
   setDefaultStaff,
   onService,
   onProduct,
+  onPlan,
+  canHold,
   inCart,
   onItem,
   disabled,
@@ -760,11 +934,13 @@ function Catalog({
   setDefaultStaff: (id: string | null) => void;
   onService: (id: string) => void;
   onProduct: (id: string) => void;
+  onPlan: (id: string) => void;
+  canHold: boolean;
   inCart: CartLine[];
   onItem: (name: string, price: number, qty: number) => void;
   disabled: boolean;
 }) {
-  type Tab = 'services' | 'products' | 'item';
+  type Tab = 'services' | 'products' | 'item' | 'packages' | 'memberships';
   const sellTab: Tab = data.products.length ? 'products' : 'item';
   const [tab, setTab] = useState<Tab>(mode === 'SELL' ? sellTab : 'services');
   const [q, setQ] = useState('');
@@ -796,9 +972,9 @@ function Catalog({
   }[] = [
     { value: 'services', label: 'Services', icon: 'ScissorsIcon', off: mode === 'SELL' },
     { value: 'products', label: 'Products', icon: 'ShoppingBagIcon' },
+    { value: 'packages', label: 'Packages', icon: 'CubeIcon' },
+    { value: 'memberships', label: 'Memberships', icon: 'IdentificationIcon' },
     { value: 'item', label: 'Other item', icon: 'PlusCircleIcon' },
-    { value: 'soon', label: 'Packages', icon: 'CubeIcon', soon: true },
-    { value: 'soon', label: 'Memberships', icon: 'IdentificationIcon', soon: true },
   ];
 
   return (
@@ -935,6 +1111,15 @@ function Catalog({
             </div>
           )}
         </>
+      ) : tab === 'packages' || tab === 'memberships' ? (
+        <PlanGrid
+          kind={tab === 'packages' ? 'PACKAGE' : 'MEMBERSHIP'}
+          plans={data.plans}
+          inCart={inCart}
+          canHold={canHold}
+          disabled={disabled}
+          onPick={onPlan}
+        />
       ) : tab === 'products' ? (
         <ProductGrid
           products={data.products}
@@ -1111,28 +1296,177 @@ function ProductGrid({
   );
 }
 
+function PlanGrid({
+  kind,
+  plans,
+  inCart,
+  canHold,
+  disabled,
+  onPick,
+}: {
+  kind: PlanKind;
+  plans: PosPlan[];
+  inCart: CartLine[];
+  canHold: boolean;
+  disabled: boolean;
+  onPick: (id: string) => void;
+}) {
+  const shown = plans.filter((p) => p.kind === kind);
+  const word = kind === 'PACKAGE' ? 'packages' : 'memberships';
+  if (!shown.length)
+    return (
+      <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        No {word} yet. Create them under{' '}
+        <a
+          href={`/partner/dashboard/${word}`}
+          className="font-semibold text-primary hover:underline"
+        >
+          Catalog → {kind === 'PACKAGE' ? 'Packages' : 'Memberships'}
+        </a>
+        .
+      </p>
+    );
+  return (
+    <>
+      {!canHold && (
+        <p className="mt-4 flex items-center gap-2 rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning-foreground">
+          <Icon name="InformationCircleIcon" size={18} className="flex-shrink-0" />
+          Pick the client first (or add their mobile number): a{' '}
+          {kind === 'PACKAGE' ? 'package' : 'membership'} belongs to someone.
+        </p>
+      )}
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+        {shown.map((p) => {
+          const worth = p.items.reduce((a, i) => a + i.sessions * i.price, 0);
+          const save = savingPct(p.price, worth);
+          const added = inCart.some((l) => l.packageId === p.id);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              disabled={disabled || added || !canHold}
+              onClick={() => onPick(p.id)}
+              className="group rounded-xl border border-border bg-background p-3.5 text-left transition-colors hover:border-primary hover:bg-primary-soft/30 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:bg-background"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-semibold leading-snug text-foreground">{p.name}</p>
+                <Icon
+                  name={added ? 'CheckCircleIcon' : 'PlusCircleIcon'}
+                  size={20}
+                  className="flex-shrink-0 text-muted-foreground group-hover:text-primary"
+                />
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                <span className="font-bold text-foreground">{inr(p.price)}</span>
+                {save > 0 && (
+                  <>
+                    {' '}
+                    <s>{inr(worth)}</s>{' '}
+                    <span className="font-semibold text-success-foreground">save {save}%</span>
+                  </>
+                )}{' '}
+                · {validityLabel(p.validityDays)}
+              </p>
+              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                {[
+                  ...p.items.map((i) => `${i.sessions}× ${i.name}`),
+                  p.serviceDiscountPct ? `${p.serviceDiscountPct}% off services` : '',
+                  p.productDiscountPct ? `${p.productDiscountPct}% off products` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** The client's live packages and memberships, shown above the menu. */
+function WalletCard({ wallet }: { wallet: Holding[] }) {
+  return (
+    <section className="rounded-2xl border border-success/40 bg-success-soft/30 p-5">
+      <h2 className="flex items-center gap-2 font-bold text-foreground">
+        <Icon name="WalletIcon" size={18} className="text-success-foreground" />
+        Client’s packages and memberships
+      </h2>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        Sessions and member discounts are applied to the cart. Change it on each line.
+      </p>
+      <ul className="mt-3 grid gap-2 md:grid-cols-2">
+        {wallet.map((h) => {
+          const days = daysLeft(h.expiresAt);
+          return (
+            <li key={h.id} className="rounded-xl border border-border bg-card p-3 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">{h.name}</span>
+                <span
+                  className={cn(
+                    'text-xs',
+                    days !== null && days <= 7
+                      ? 'font-bold text-warning-foreground'
+                      : 'text-muted-foreground'
+                  )}
+                >
+                  {days === null ? 'No expiry' : days <= 1 ? 'Ends today' : `${days} days left`}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {[
+                  ...h.items.map((i) => `${i.name} ${i.sessions - i.used}/${i.sessions} left`),
+                  h.serviceDiscountPct ? `${h.serviceDiscountPct}% off services` : '',
+                  h.productDiscountPct ? `${h.productDiscountPct}% off products` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 // ---- cart pieces ---------------------------------------------------------------------
 
 function CartRow({
   line,
+  discount,
+  benefits,
+  plan,
   staff,
   gstRate,
   onChange,
   onRemove,
 }: {
   line: CartLine;
+  /** What the line really gets off, member discount or prepaid session included. */
+  discount: number;
+  benefits: Benefit[];
+  plan?: PosPlan;
   staff: PosData['staff'];
   gstRate: number;
   onChange: (patch: Partial<CartLine>) => void;
   onRemove: () => void;
 }) {
   const gross = line.qty * line.unitPrice;
-  const total = gross - Math.min(line.discount, gross);
+  const total = gross - discount;
+  const session = line.use === 'SESSION';
+  const chosen = benefits.find((b) => b.holdingId === line.holdingId && b.use === line.use);
+  // A prepaid service can't take more sessions than the package has left.
+  const cap = session ? (chosen?.left ?? line.qty) : line.maxQty;
   return (
     <div
       className={cn(
         'rounded-xl border-l-4 bg-muted/50 p-3',
-        line.kind === 'SERVICE' ? 'border-primary' : 'border-chart-2'
+        line.kind === 'SERVICE'
+          ? 'border-primary'
+          : line.kind === 'PACKAGE'
+            ? 'border-success'
+            : 'border-chart-2'
       )}
     >
       <div className="flex items-start gap-2">
@@ -1141,10 +1475,20 @@ function CartRow({
             'mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase',
             line.kind === 'SERVICE'
               ? 'bg-primary-soft text-primary-dark'
-              : 'bg-warning-soft text-warning-foreground'
+              : line.kind === 'PACKAGE'
+                ? 'bg-success-soft text-success-foreground'
+                : 'bg-warning-soft text-warning-foreground'
           )}
         >
-          {line.kind === 'SERVICE' ? 'Service' : line.productId ? 'Product' : 'Item'}
+          {line.kind === 'SERVICE'
+            ? 'Service'
+            : line.kind === 'PACKAGE'
+              ? line.planKind === 'MEMBERSHIP'
+                ? 'Membership'
+                : 'Package'
+              : line.productId
+                ? 'Product'
+                : 'Item'}
         </span>
         <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-foreground">
           {line.name}
@@ -1159,38 +1503,85 @@ function CartRow({
           <Icon name="TrashIcon" size={16} />
         </button>
       </div>
-      <div className="mt-2 grid grid-cols-[auto,1fr,1fr] gap-2">
-        <div className="flex h-9 items-center rounded-lg border border-border bg-card">
-          <button
-            type="button"
-            onClick={() => onChange({ qty: Math.max(1, line.qty - 1) })}
-            className="px-2 text-muted-foreground hover:text-foreground"
-            aria-label="Less"
-          >
-            <Icon name="MinusIcon" size={14} />
-          </button>
-          <span className="w-6 text-center text-sm font-semibold tabular-nums">{line.qty}</span>
-          <button
-            type="button"
-            onClick={() => onChange({ qty: Math.min(line.maxQty ?? 99, 99, line.qty + 1) })}
-            disabled={line.maxQty !== undefined && line.qty >= line.maxQty}
-            className="px-2 text-muted-foreground hover:text-foreground disabled:opacity-30"
-            aria-label="More"
-          >
-            <Icon name="PlusIcon" size={14} />
-          </button>
-        </div>
+      {plan && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {[
+            ...plan.items.map((i) => `${i.sessions}× ${i.name}`),
+            plan.serviceDiscountPct ? `${plan.serviceDiscountPct}% off services` : '',
+            plan.productDiscountPct ? `${plan.productDiscountPct}% off products` : '',
+            validityLabel(plan.validityDays),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      )}
+      <div
+        className={cn(
+          'mt-2 grid gap-2',
+          line.kind === 'PACKAGE' ? 'grid-cols-2' : 'grid-cols-[auto,1fr,1fr]'
+        )}
+      >
+        {line.kind !== 'PACKAGE' && (
+          <div className="flex h-9 items-center rounded-lg border border-border bg-card">
+            <button
+              type="button"
+              onClick={() => onChange({ qty: Math.max(1, line.qty - 1) })}
+              className="px-2 text-muted-foreground hover:text-foreground"
+              aria-label="Less"
+            >
+              <Icon name="MinusIcon" size={14} />
+            </button>
+            <span className="w-6 text-center text-sm font-semibold tabular-nums">{line.qty}</span>
+            <button
+              type="button"
+              onClick={() => onChange({ qty: Math.min(cap ?? 99, 99, line.qty + 1) })}
+              disabled={cap !== undefined && line.qty >= cap}
+              className="px-2 text-muted-foreground hover:text-foreground disabled:opacity-30"
+              aria-label="More"
+            >
+              <Icon name="PlusIcon" size={14} />
+            </button>
+          </div>
+        )}
         <LabeledMoney
           label="Price"
           value={String(line.unitPrice)}
           onChange={(v) => onChange({ unitPrice: toInt(v) })}
         />
-        <LabeledMoney
-          label="Disc"
-          value={line.discount ? String(line.discount) : ''}
-          onChange={(v) => onChange({ discount: Math.min(toInt(v), gross) })}
-        />
+        {session ? (
+          <p className="flex h-9 items-center justify-center rounded-lg bg-success-soft px-2 text-xs font-bold text-success-foreground">
+            Prepaid
+          </p>
+        ) : (
+          <LabeledMoney
+            label="Disc"
+            value={discount ? String(discount) : ''}
+            onChange={(v) => onChange({ discount: Math.min(toInt(v), gross) })}
+          />
+        )}
       </div>
+      {benefits.length > 0 && (
+        <select
+          value={chosen ? `${chosen.use}:${chosen.holdingId}` : ''}
+          onChange={(e) => {
+            const [use, holdingId] = e.target.value.split(':');
+            onChange(
+              holdingId
+                ? { use: use as BenefitUse, holdingId, discount: 0 }
+                : { use: undefined, holdingId: undefined }
+            );
+          }}
+          aria-label="Pay with package or membership"
+          className="mt-2 h-9 w-full rounded-lg border border-success/40 bg-success-soft/40 px-2 text-sm font-medium"
+        >
+          <option value="">Pay normally</option>
+          {benefits.map((b) => (
+            <option key={`${b.use}:${b.holdingId}`} value={`${b.use}:${b.holdingId}`}>
+              {b.label}
+            </option>
+          ))}
+        </select>
+      )}
       {line.kind === 'SERVICE' && (
         <select
           value={line.staffId ?? ''}
@@ -1205,6 +1596,12 @@ function CartRow({
             </option>
           ))}
         </select>
+      )}
+      {session && chosen && (chosen.left ?? 0) < line.qty && (
+        <p className="mt-1.5 text-xs font-medium text-danger-foreground">
+          Only {Math.max(chosen.left ?? 0, 0)} session{chosen.left === 1 ? '' : 's'} left. Lower the
+          quantity or pay normally.
+        </p>
       )}
       {line.maxQty !== undefined && line.qty >= line.maxQty && (
         <p className="mt-1.5 text-xs font-medium text-warning-foreground">

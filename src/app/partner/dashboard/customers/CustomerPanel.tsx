@@ -12,6 +12,7 @@ import { formatDateTime, timeAgo } from '@/lib/datetime';
 import { inr } from '@/lib/pay';
 import type { CustomerDetail } from '@/server/customers';
 import { STAGE_LABEL, STAGE_TONE, winBackText } from '@/lib/clients';
+import { HOLDING_STATE, daysLeft } from '@/lib/packages';
 import { cn } from '@/lib/cn';
 import { setCustomerBlockedAction, updateCustomerAction } from './actions';
 
@@ -227,6 +228,52 @@ export default function CustomerPanel({ customer: c, closeHref, salonName, canMa
           </Button>
         </div>
       </form>
+
+      {c.holdings.length > 0 && (
+        <div className="mt-6 border-t border-border pt-5">
+          <h3 className="text-sm font-bold text-foreground">Packages and memberships</h3>
+          <ul className="mt-3 space-y-2">
+            {c.holdings.map((h) => {
+              const st = HOLDING_STATE[h.state];
+              const days = daysLeft(h.expiresAt);
+              return (
+                <li
+                  key={h.id}
+                  className={cn(
+                    'rounded-xl border px-4 py-3 text-sm',
+                    h.state === 'ACTIVE' ? 'border-success/40 bg-success-soft/30' : 'border-border'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      {h.name}{' '}
+                      <span className="font-normal text-muted-foreground">· {inr(h.price)}</span>
+                    </span>
+                    <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', st.tone)}>
+                      {st.label}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {[
+                      ...h.items.map((i) => `${i.name} ${i.sessions - i.used}/${i.sessions} left`),
+                      h.serviceDiscountPct ? `${h.serviceDiscountPct}% off services` : '',
+                      h.productDiscountPct ? `${h.productDiscountPct}% off products` : '',
+                      h.priorityBooking ? 'Priority booking' : '',
+                      h.state === 'ACTIVE' && days !== null
+                        ? days <= 1
+                          ? 'ends today'
+                          : `${days} days left`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       <div className="mt-6 border-t border-border pt-5">
         <h3 className="text-sm font-bold text-foreground">Visit history</h3>

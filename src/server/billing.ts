@@ -76,6 +76,17 @@ export async function createBill(
 export async function voidBill(salonId: string, actorId: string, billId: string, reason: string) {
   if (reason.trim().length < 3) return { ok: false as const, error: 'Write a short reason.' };
   const bill = await sql.begin(async (tx) => {
+    // A package sold on this bill can't be taken back once its sessions were used elsewhere.
+    const [usedLater] = await tx<{ bill_no: number; name: string }[]>`
+      select b.bill_no, h.name from holdings h
+      join redemptions r on r.holding_id = h.id and r.voided_at is null and r.bill_id <> ${billId}
+      join bills b on b.id = r.bill_id
+      where h.bill_id = ${billId} and h.salon_id = ${salonId}
+      order by b.bill_no limit 1`;
+    if (usedLater)
+      return {
+        blocked: `${usedLater.name} from this bill was used on bill #${usedLater.bill_no}. Void that bill first.`,
+      } as const;
     const [b] = await tx<{ bill_no: number; total: number }[]>`
       update bills set voided_at = now(), voided_by = ${actorId}, void_reason = ${reason.trim()}, updated_at = now()
       where id = ${billId} and salon_id = ${salonId} and voided_at is null
@@ -93,8 +104,19 @@ export async function voidBill(salonId: string, actorId: string, billId: string,
       await tx`insert into stock_moves (salon_id, product_id, reason, change, stock_after, bill_id, created_by)
                values (${salonId}, ${s.product_id}, 'RETURNED', ${s.n}::int, ${p.stock}::int, ${billId}, ${actorId})`;
     }
+    // Sessions this bill used go back on the client's package; plans it sold are cancelled.
+    const used = await tx<{ holding_id: string; service_id: string; qty: number }[]>`
+      update redemptions set voided_at = now()
+      where bill_id = ${billId} and voided_at is null
+      returning holding_id, service_id, qty`;
+    for (const r of used)
+      await tx`update holding_items set used = greatest(used - ${r.qty}::int, 0)
+               where holding_id = ${r.holding_id} and service_id = ${r.service_id}`;
+    await tx`update holdings set cancelled_at = now(), updated_at = now()
+             where bill_id = ${billId} and cancelled_at is null`;
     return b;
   });
+  if (bill && 'blocked' in bill) return { ok: false as const, error: bill.blocked };
   if (!bill) return { ok: false as const, error: 'This bill was not found or is already void.' };
   await audit({
     actorId,

@@ -24,7 +24,7 @@ export interface BillRow {
   items: string[];
   lines: {
     name: string;
-    kind: 'SERVICE' | 'ITEM';
+    kind: 'SERVICE' | 'ITEM' | 'PACKAGE';
     qty: number;
     unitPrice: number;
     discount: number;
