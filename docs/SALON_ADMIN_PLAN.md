@@ -39,7 +39,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | Billing | Bills exist (no list page), receipts `/r/<code>`, owner void | **Billing list + invoice view + CSV. Phase 1.** Pay balance / refund come with Phase 2 |
 | Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
 | Products / Packages / Memberships | Products with stock (Phase 3); packages and memberships (Phase 4) | Gift cards, prepaid wallet later |
-| Offers / Loyalty / Reviews | Offers and promo codes (Phase 4) | Loyalty, review replies: Phase 4 |
+| Offers / Loyalty / Reviews | Offers, promo codes, loyalty points (Phase 4) | Review replies: Phase 4 |
 | Clients | Segments, LTV, repeat rate, block, import/export (Phase 3) | Groups/tags, campaigns: Phase 5 |
 | Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
 | Locations | One salon per membership; `/choose` to switch | Location switcher in the top bar (Phase 1, uses existing memberships). Real multi-branch "business" later |
@@ -123,6 +123,16 @@ offers/promo codes, loyalty points, reviews with replies.
   cards, states Live / Scheduled / Paused / Ended / Used up, copy code, WhatsApp share); POS
   promo code box; offer on receipt, billing drawer and CSV; live "show online" offers on
   `/s/[slug]`. Not built: applying codes to online bookings, auto-applied offers.
+- Loyalty points (done 2026-12-15, migration 0022). 1 point = ₹1. `loyalty_settings` per salon
+  (off by default): points per ₹100 billed, fewest points to use, most % of a bill, lapse after N
+  months without activity, welcome bonus on a client's first bill. Every change is a row in
+  `loyalty_moves` (EARN / REDEEM / BONUS / ADJUST / EXPIRE / REVERSE); lapsed points are written
+  off as EXPIRE the next time the client is touched. createSale locks the client, spends points
+  after the offer (split over lines, `bill_items.points_discount`) and earns on the bill total
+  (tip not counted); clients need a mobile number. Voiding adds one REVERSE row. Page
+  `/partner/dashboard/loyalty` (rules, totals, clients with points, activity); POS points box and
+  earn preview; client panel balance + adjust with a reason; receipt shows points used/earned.
+  Not built: telling clients their balance by SMS/WhatsApp (Phase 5), points in the customer app.
 
 **Phase 5 — growth**: WhatsApp (templates, campaigns, inbox, bot), home service, app banners,
 reports downloads, notifications, Sanwaro subscription, Hindi UI.

@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { sql } from './db';
+import { reverseBillPoints } from './loyalty';
 import { createSale } from './pos';
 import { audit } from './audit';
 import type { PaymentMode } from '@/lib/queue';
@@ -114,6 +115,8 @@ export async function voidBill(salonId: string, actorId: string, billId: string,
                where holding_id = ${r.holding_id} and service_id = ${r.service_id}`;
     await tx`update holdings set cancelled_at = now(), updated_at = now()
              where bill_id = ${billId} and cancelled_at is null`;
+    // Points the bill earned are taken back and points it used are returned.
+    await reverseBillPoints(tx, billId, actorId);
     return b;
   });
   if (bill && 'blocked' in bill) return { ok: false as const, error: bill.blocked };
@@ -147,6 +150,9 @@ export interface Receipt {
   offerName: string | null;
   offerCode: string | null;
   offerDiscount: number;
+  /** Loyalty points used (₹1 each, inside discount) and earned on this bill. */
+  pointsUsed: number;
+  pointsEarned: number;
   total: number;
   tax: number;
   tip: number;
@@ -162,6 +168,7 @@ export async function getReceipt(code: string): Promise<Receipt | null> {
            b.gstin, b.gst_rate::float8 as "gstRate",
            b.bill_no as "billNo", b.paid_at as "paidAt",
            b.offer_name as "offerName", b.offer_code as "offerCode", b.offer_discount as "offerDiscount",
+           b.points_used as "pointsUsed", b.points_earned as "pointsEarned",
            nullif(c.name, 'Walk-in') as "customerName",
            (select string_agg(distinct split_part(coalesce(m.display_name, u.name), ' ', 1), ', ')
               from bill_items i join users u on u.id = i.staff_id

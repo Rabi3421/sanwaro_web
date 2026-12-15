@@ -13,6 +13,8 @@ import { inr } from '@/lib/pay';
 import type { CustomerDetail } from '@/server/customers';
 import { STAGE_LABEL, STAGE_TONE, winBackText } from '@/lib/clients';
 import { HOLDING_STATE, daysLeft } from '@/lib/packages';
+import { MOVE_LABEL } from '@/lib/loyalty';
+import { adjustPointsAction } from '../loyalty/actions';
 import { cn } from '@/lib/cn';
 import { setCustomerBlockedAction, updateCustomerAction } from './actions';
 
@@ -229,6 +231,10 @@ export default function CustomerPanel({ customer: c, closeHref, salonName, canMa
         </div>
       </form>
 
+      {(c.loyalty.enabled || c.loyalty.moves.length > 0) && c.phone && (
+        <PointsSection customerId={c.id} loyalty={c.loyalty} canManage={canManage} />
+      )}
+
       {c.holdings.length > 0 && (
         <div className="mt-6 border-t border-border pt-5">
           <h3 className="text-sm font-bold text-foreground">Packages and memberships</h3>
@@ -331,6 +337,136 @@ export default function CustomerPanel({ customer: c, closeHref, salonName, canMa
         )}
       </div>
     </Card>
+  );
+}
+
+function PointsSection({
+  customerId,
+  loyalty,
+  canManage,
+}: {
+  customerId: string;
+  loyalty: CustomerDetail['loyalty'];
+  canManage: boolean;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [sign, setSign] = useState<1 | -1>(1);
+  const [pts, setPts] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [pending, start] = useTransition();
+  const fmt = (n: number) => n.toLocaleString('en-IN');
+  return (
+    <div className="mt-6 border-t border-border pt-5">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-bold text-foreground">Loyalty points</h3>
+        {canManage && !open && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="text-sm font-semibold text-primary hover:text-primary-dark"
+          >
+            Adjust
+          </button>
+        )}
+      </div>
+      <p className="mt-2 flex items-baseline gap-2">
+        <span className="font-display text-3xl font-semibold tabular-nums text-primary-dark">
+          {fmt(loyalty.balance)}
+        </span>
+        <span className="text-sm text-muted-foreground">
+          points (worth {inr(loyalty.balance)})
+          {loyalty.lapsed > 0 && ` · ${fmt(loyalty.lapsed)} lapsed`}
+          {loyalty.expiresAt &&
+            loyalty.balance > 0 &&
+            ` · lapse ${formatDateTime(loyalty.expiresAt).split(',')[0]} without a visit`}
+        </span>
+      </p>
+      {open && (
+        <form
+          className="mt-3 space-y-2 rounded-xl bg-muted p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError('');
+            start(async () => {
+              const res = await adjustPointsAction(customerId, sign * (Number(pts) || 0), note);
+              if (!res.ok) return setError(res.error);
+              setOpen(false);
+              setPts('');
+              setNote('');
+              router.refresh();
+            });
+          }}
+        >
+          <div className="flex gap-2">
+            <div className="flex rounded-xl border border-border bg-card p-0.5">
+              {([1, -1] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setSign(v)}
+                  aria-pressed={sign === v}
+                  className={cn(
+                    'rounded-lg px-3 text-sm font-bold',
+                    sign === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
+                  )}
+                >
+                  {v === 1 ? 'Add' : 'Take away'}
+                </button>
+              ))}
+            </div>
+            <input
+              value={pts}
+              onChange={(e) => setPts(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              placeholder="Points"
+              aria-label="Points"
+              className="h-10 w-24 rounded-xl border border-border bg-card px-3 text-right text-sm tabular-nums focus:border-primary focus:outline-none"
+            />
+          </div>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value.slice(0, 200))}
+            placeholder="Reason, e.g. birthday gift"
+            aria-label="Reason"
+            className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm focus:border-primary focus:outline-none"
+          />
+          {error && <p className="text-xs font-medium text-danger-foreground">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" type="button" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" type="submit" disabled={pending || !pts}>
+              {pending ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        </form>
+      )}
+      {loyalty.moves.length > 0 && (
+        <ul className="mt-3 space-y-1 text-sm">
+          {loyalty.moves.slice(0, 6).map((m) => (
+            <li key={m.id} className="flex justify-between gap-3">
+              <span className="text-muted-foreground">
+                {MOVE_LABEL[m.kind]}
+                {m.billNo !== null && ` · bill #${m.billNo}`}
+                {m.kind === 'ADJUST' && m.note && ` · ${m.note}`}
+                <span className="text-xs"> · {timeAgo(m.at)}</span>
+              </span>
+              <span
+                className={cn(
+                  'font-semibold tabular-nums',
+                  m.points > 0 ? 'text-success-foreground' : 'text-danger-foreground'
+                )}
+              >
+                {m.points > 0 ? '+' : '−'}
+                {fmt(Math.abs(m.points))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

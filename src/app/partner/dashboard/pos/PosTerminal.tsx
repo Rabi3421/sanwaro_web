@@ -10,6 +10,7 @@ import { inr } from '@/lib/pay';
 import {
   cartTotals,
   gstInside,
+  splitAmount,
   PAY_MODES,
   TIP_PRESETS,
   upiUrl,
@@ -29,6 +30,7 @@ import type { CustomerHit, PosData, PosPlan, PosVisit } from '@/server/pos';
 import type { Holding } from '@/server/packages';
 import type { PosOffer } from '@/server/offers';
 import { cleanCode, offerHeadline, splitOffer } from '@/lib/offers';
+import { pointsEarned, redeemLimit, redeemProblem } from '@/lib/loyalty';
 import { createSaleAction, searchCustomersAction, walletAction } from './actions';
 
 interface CartLine {
@@ -67,6 +69,7 @@ interface Done {
   paid: number;
   balance: number;
   phone: string | null;
+  pointsEarned: number;
 }
 
 let seq = 0;
@@ -178,6 +181,8 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
   const [done, setDone] = useState<Done | null>(null);
   const [pending, start] = useTransition();
   const [wallet, setWallet] = useState<Holding[]>([]);
+  const [points, setPoints] = useState<number | null>(null);
+  const [pointsUse, setPointsUse] = useState('');
 
   // The client's live packages and memberships, loaded when the client is known.
   const clientId =
@@ -188,9 +193,11 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
         : null;
   useEffect(() => {
     let alive = true;
-    const apply = (w: Holding[]) => {
+    const apply = ({ holdings: w, points }: { holdings: Holding[]; points: number | null }) => {
       if (!alive) return;
       setWallet(w);
+      setPoints(points);
+      setPointsUse('');
       setCart((c) => {
         const next: CartLine[] = [];
         for (const l of c) {
@@ -200,8 +207,9 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
         return next;
       });
     };
-    if (!clientId) apply([]);
-    else walletAction(clientId).then(apply, () => apply([]));
+    const none = { holdings: [], points: null };
+    if (!clientId) apply(none);
+    else walletAction(clientId).then(apply, () => apply(none));
     return () => {
       alive = false;
     };
@@ -231,11 +239,27 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
         }))
       )
     : null;
+  // Then loyalty points on what is left, checked by the same rules the server uses.
+  const afterOffer = cart.map(
+    (l, i) => l.qty * l.unitPrice - own[i] - (offerSplit?.perLine[i] ?? 0)
+  );
+  const billNet = afterOffer.reduce((a, n) => a + n, 0);
+  const useN = toInt(pointsUse);
+  const pointsIssue =
+    useN > 0 && points !== null ? redeemProblem(data.loyalty, points, billNet, useN) : null;
+  const pointsPart =
+    useN > 0 && points !== null && !pointsIssue ? splitAmount(useN, afterOffer) : null;
   const priced = cart.map((l, i) => ({
     ...l,
-    discount: own[i] + (offerSplit?.perLine[i] ?? 0),
+    discount: own[i] + (offerSplit?.perLine[i] ?? 0) + (pointsPart?.[i] ?? 0),
   }));
   const totals = cartTotals(priced, toInt(tip), gstRate);
+  // Who collects points on this bill: a known client, or a new one with a mobile number.
+  const collects =
+    data.loyalty.enabled &&
+    (clientId !== null ||
+      (mode !== 'SETTLE' && customer.type === 'NEW' && !!customer.phone.trim()));
+  const willEarn = collects ? pointsEarned(totals.total, data.loyalty.earnPer100) : 0;
   const paid = payments.reduce((a, p) => a + toInt(p.amount), 0);
   const balance = totals.due - paid;
 
@@ -249,6 +273,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
     setError('');
     setDone(null);
     setOfferId(null);
+    setPointsUse('');
   };
 
   const switchMode = (m: PosMode) => {
@@ -367,6 +392,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
     if (balance < 0) return setError('Payments add up to more than the bill.');
     if (mode === 'SETTLE' && !visit) return setError('Pick the visit to settle.');
     if (offer && offerSplit?.reason) return setError(`${offer.name}: ${offerSplit.reason}`);
+    if (pointsIssue) return setError(pointsIssue);
     if (cart.some((l) => l.kind === 'PACKAGE') && !clientPhone)
       return setError(
         'A package or membership belongs to a client. Pick the client, or add their name and mobile number.'
@@ -404,6 +430,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
           staffId: l.kind === 'SERVICE' ? l.staffId : undefined,
         })),
         offerId: offer?.id,
+        pointsToUse: pointsPart ? useN : 0,
         tip: toInt(tip),
         payments: payments
           .filter((p) => toInt(p.amount) > 0)
@@ -416,6 +443,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
         total: res.total + toInt(tip),
         paid: res.paid,
         balance: res.balance,
+        pointsEarned: res.pointsEarned,
         phone:
           customer.type === 'EXISTING'
             ? customer.phone
@@ -563,10 +591,27 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
             />
           )}
 
+          {data.loyalty.enabled && points !== null && cart.length > 0 && (
+            <PointsBox
+              balance={points}
+              max={redeemLimit(data.loyalty, points, billNet).max}
+              minRedeem={data.loyalty.minRedeem}
+              value={pointsUse}
+              issue={pointsIssue}
+              onChange={(v) => {
+                setPointsUse(v);
+                setPayments([]);
+              }}
+            />
+          )}
+
           <dl className="space-y-1.5 border-t border-border px-5 py-4 text-sm">
             <Row label="Subtotal" value={inr(totals.subtotal)} />
-            {totals.discount - (offerSplit?.total ?? 0) > 0 && (
-              <Row label="Discount" value={`−${inr(totals.discount - (offerSplit?.total ?? 0))}`} />
+            {totals.discount - (offerSplit?.total ?? 0) - (pointsPart ? useN : 0) > 0 && (
+              <Row
+                label="Discount"
+                value={`−${inr(totals.discount - (offerSplit?.total ?? 0) - (pointsPart ? useN : 0))}`}
+              />
             )}
             {offer && (offerSplit?.total ?? 0) > 0 && (
               <Row
@@ -574,6 +619,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
                 value={`−${inr(offerSplit!.total)}`}
               />
             )}
+            {pointsPart && <Row label={`Points (${useN})`} value={`−${inr(useN)}`} />}
             {gstRate > 0 && <Row label={`Includes GST ${gstRate}%`} value={inr(totals.tax)} />}
             <div className="flex items-center justify-between gap-2 pt-1">
               <dt className="text-muted-foreground">Tip</dt>
@@ -602,6 +648,12 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
                 {inr(totals.due)}
               </dd>
             </div>
+            {willEarn > 0 && (
+              <p className="flex items-center justify-end gap-1 text-xs font-semibold text-primary-dark">
+                <Icon name="SparklesIcon" size={14} /> Earns {willEarn.toLocaleString('en-IN')}{' '}
+                points
+              </p>
+            )}
           </dl>
 
           <div className="border-t border-border px-5 py-4">
@@ -1474,6 +1526,64 @@ function WalletCard({ wallet }: { wallet: Holding[] }) {
   );
 }
 
+/** Pay part of the bill with the client's loyalty points (1 point = ₹1). */
+function PointsBox({
+  balance,
+  max,
+  minRedeem,
+  value,
+  issue,
+  onChange,
+}: {
+  balance: number;
+  max: number;
+  minRedeem: number;
+  value: string;
+  issue: string | null;
+  onChange: (v: string) => void;
+}) {
+  const usable = balance >= minRedeem && max >= minRedeem;
+  return (
+    <div className="border-t border-border px-5 py-3">
+      <div className="flex items-center gap-3">
+        <Icon name="SparklesIcon" size={20} className="flex-shrink-0 text-primary" />
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-semibold text-foreground">
+            {balance.toLocaleString('en-IN')} loyalty points
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {usable
+              ? `Worth ${inr(balance)}. Up to ${max.toLocaleString('en-IN')} on this bill.`
+              : balance < minRedeem
+                ? `Usable from ${minRedeem.toLocaleString('en-IN')} points.`
+                : 'This bill is too small to use points on.'}
+          </p>
+        </div>
+        {usable && (
+          <>
+            <input
+              value={value}
+              onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              placeholder="0"
+              aria-label="Points to use"
+              className="h-10 w-20 rounded-xl border border-border bg-background px-2 text-right text-sm tabular-nums focus:border-primary focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => onChange(value === String(max) ? '' : String(max))}
+              className="h-10 rounded-full border border-border px-3 text-xs font-bold text-foreground hover:bg-muted"
+            >
+              {value === String(max) ? 'Clear' : 'Max'}
+            </button>
+          </>
+        )}
+      </div>
+      {issue && <p className="mt-1.5 text-xs font-medium text-warning-foreground">{issue}</p>}
+    </div>
+  );
+}
+
 /** Apply one offer to the bill: type its code or pick it from today's live offers. */
 function OfferBox({
   offers,
@@ -1924,6 +2034,11 @@ function DoneScreen({
           <span className="font-bold text-warning-foreground"> · {inr(done.balance)} due</span>
         )}
       </p>
+      {done.pointsEarned > 0 && (
+        <p className="mt-1 text-sm font-semibold text-primary-dark">
+          The client earned {done.pointsEarned.toLocaleString('en-IN')} loyalty points.
+        </p>
+      )}
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         <a
           href={`/r/${done.receiptCode}`}

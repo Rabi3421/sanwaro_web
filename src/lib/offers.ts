@@ -1,5 +1,7 @@
 /** Offers and promo codes: rules shared by the server, the POS preview and the pages. */
 
+import { splitAmount } from './pos';
+
 export type OfferKind = 'PERCENT' | 'FLAT';
 export type OfferScope = 'ALL' | 'SERVICES' | 'PRODUCTS' | 'SOME_SERVICES';
 export type OfferState = 'LIVE' | 'SCHEDULED' | 'ENDED' | 'PAUSED' | 'USED_UP';
@@ -83,19 +85,11 @@ export function splitOffer(
   let total = rule.kind === 'FLAT' ? rule.value : Math.round((base * rule.value) / 100);
   if (rule.maxDiscount !== null) total = Math.min(total, rule.maxDiscount);
   total = Math.min(total, base);
-  const shares = eligible.map((x) => {
-    const exact = (total * x.net) / base;
-    return { i: x.i, floor: Math.floor(exact), rest: exact - Math.floor(exact), net: x.net };
-  });
-  let left = total - shares.reduce((a, s) => a + s.floor, 0);
-  for (const s of [...shares].sort((a, b) => b.rest - a.rest || b.net - a.net)) {
-    if (left <= 0) break;
-    if (s.floor < s.net) {
-      s.floor += 1;
-      left -= 1;
-    }
-  }
-  for (const s of shares) perLine[s.i] = s.floor;
+  const parts = splitAmount(
+    total,
+    eligible.map((x) => x.net)
+  );
+  eligible.forEach((x, k) => (perLine[x.i] = parts[k]));
   return { total, perLine, reason: null };
 }
 

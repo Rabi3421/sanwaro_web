@@ -45,3 +45,27 @@ export function upiUrl(upiId: string, payee: string, amount: number, note: strin
   });
   return `upi://pay?${q.toString()}`;
 }
+
+/**
+ * Splits an amount over lines in proportion to what each comes to, in whole rupees; rounding
+ * leftovers go to the largest remainders (then the larger lines). No line gets more than its
+ * own amount. Used for offers and for paying with loyalty points.
+ */
+export function splitAmount(amount: number, nets: number[]): number[] {
+  const base = nets.reduce((a, n) => a + Math.max(0, n), 0);
+  if (!base || amount <= 0) return nets.map(() => 0);
+  const total = Math.min(amount, base);
+  const shares = nets.map((n, i) => {
+    const exact = (total * Math.max(0, n)) / base;
+    return { i, floor: Math.floor(exact), rest: exact - Math.floor(exact), net: Math.max(0, n) };
+  });
+  let left = total - shares.reduce((a, s) => a + s.floor, 0);
+  for (const s of [...shares].sort((a, b) => b.rest - a.rest || b.net - a.net)) {
+    if (left <= 0) break;
+    if (s.floor < s.net) {
+      s.floor += 1;
+      left -= 1;
+    }
+  }
+  return shares.map((s) => s.floor);
+}

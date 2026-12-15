@@ -84,16 +84,22 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
                   <span>Subtotal</span>
                   <span>{inr(r.subtotal)}</span>
                 </div>
-                {r.discount - r.offerDiscount > 0 && (
+                {r.discount - r.offerDiscount - r.pointsUsed > 0 && (
                   <div className="flex justify-between text-success-foreground">
                     <span>Discount</span>
-                    <span>−{inr(r.discount - r.offerDiscount)}</span>
+                    <span>−{inr(r.discount - r.offerDiscount - r.pointsUsed)}</span>
                   </div>
                 )}
                 {r.offerDiscount > 0 && (
                   <div className="flex justify-between text-success-foreground">
                     <span>Offer {r.offerCode ?? r.offerName}</span>
                     <span>−{inr(r.offerDiscount)}</span>
+                  </div>
+                )}
+                {r.pointsUsed > 0 && (
+                  <div className="flex justify-between text-success-foreground">
+                    <span>Paid with {r.pointsUsed.toLocaleString('en-IN')} points</span>
+                    <span>−{inr(r.pointsUsed)}</span>
                   </div>
                 )}
               </>
@@ -136,6 +142,12 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
 
         <div className="rounded-b-3xl bg-muted px-7 py-4 text-center text-sm text-muted-foreground">
           Thank you for visiting!
+          {!r.voided && r.pointsEarned > 0 && (
+            <p className="mt-1 font-semibold text-primary-dark">
+              You earned {r.pointsEarned.toLocaleString('en-IN')} loyalty points, worth ₹
+              {r.pointsEarned.toLocaleString('en-IN')} on a future visit.
+            </p>
+          )}
         </div>
       </div>
       <div className="mt-6 flex items-center gap-2 text-xs text-muted-foreground">

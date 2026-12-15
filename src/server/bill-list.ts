@@ -50,6 +50,8 @@ export interface BillRow {
   /** The offer or promo code used; its amount is inside discount. */
   offer: string | null;
   offerDiscount: number;
+  /** Loyalty points used, ₹1 each, inside discount. */
+  pointsUsed: number;
   mode: 'CASH' | 'UPI' | 'CARD' | null;
   commission: number;
   voided: boolean;
@@ -126,6 +128,7 @@ export async function listBills(salonId: string, f: BillFilters, page = 1, limit
              b.subtotal, b.discount, b.total, b.tax, b.tip, b.paid, (b.total + b.tip - b.paid) as balance,
              b.status, b.gstin, b.payment_mode as mode,
              coalesce(b.offer_code, b.offer_name) as offer, b.offer_discount as "offerDiscount",
+             b.points_used as "pointsUsed",
              coalesce((select sum(e.amount) from staff_earnings e where e.bill_id = b.id and e.voided_at is null), 0)::int as commission,
              (b.voided_at is not null) as voided, b.void_reason as "voidReason", b.voided_at as "voidedAt",
              cu.name as "createdByName"

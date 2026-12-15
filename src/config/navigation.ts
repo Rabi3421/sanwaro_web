@@ -154,6 +154,7 @@ export const PARTNER_READY_PAGES = [
   '/partner/dashboard/packages',
   '/partner/dashboard/memberships',
   '/partner/dashboard/offers',
+  '/partner/dashboard/loyalty',
   '/partner/dashboard/customers',
   '/partner/dashboard/staff',
   '/partner/dashboard/pay',

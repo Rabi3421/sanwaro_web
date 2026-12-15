@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { requireMembership } from '@/server/auth/roles';
 import { addPayment, createSale, searchCustomers, type CustomerHit } from '@/server/pos';
 import { customerWallet, type Holding } from '@/server/packages';
+import { getLoyaltyRules, pointsBalance } from '@/server/loyalty';
+import { sql } from '@/server/db';
 
 /** The salon always comes from the signed-in owner, never from the browser. */
 async function owner() {
@@ -39,9 +41,19 @@ export async function searchCustomersAction(q: string): Promise<CustomerHit[]> {
   return searchCustomers(o.salonId, String(q ?? ''));
 }
 
-/** The client's live packages and memberships, to pay with at the POS. */
-export async function walletAction(customerId: string): Promise<Holding[]> {
+/** What the client can pay with: live packages and memberships, and loyalty points. */
+export async function walletAction(
+  customerId: string
+): Promise<{ holdings: Holding[]; points: number | null }> {
   const o = await owner();
-  if (typeof customerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(customerId)) return [];
-  return customerWallet(o.salonId, customerId);
+  if (typeof customerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(customerId))
+    return { holdings: [], points: null };
+  const rules = await getLoyaltyRules(o.salonId);
+  const [holdings, points] = await Promise.all([
+    customerWallet(o.salonId, customerId),
+    rules.enabled
+      ? pointsBalance(sql, o.salonId, customerId, rules).then((b) => b.balance)
+      : Promise.resolve(null),
+  ]);
+  return { holdings, points };
 }
