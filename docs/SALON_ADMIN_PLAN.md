@@ -39,7 +39,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | Billing | Bills exist (no list page), receipts `/r/<code>`, owner void | **Billing list + invoice view + CSV. Phase 1.** Pay balance / refund come with Phase 2 |
 | Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
 | Products / Packages / Memberships | Products with stock (Phase 3); packages and memberships (Phase 4) | Gift cards, prepaid wallet later |
-| Offers / Loyalty / Reviews | Reviews "Soon" | Phase 4 |
+| Offers / Loyalty / Reviews | Offers and promo codes (Phase 4) | Loyalty, review replies: Phase 4 |
 | Clients | Segments, LTV, repeat rate, block, import/export (Phase 3) | Groups/tags, campaigns: Phase 5 |
 | Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
 | Locations | One salon per membership; `/choose` to switch | Location switcher in the top bar (Phase 1, uses existing memberships). Real multi-branch "business" later |
@@ -112,6 +112,17 @@ offers/promo codes, loyalty points, reviews with replies.
   (create, edit, hide, delete if never sold) and a Clients tab (active / expired / used up). The
   client panel lists holdings. Not built: extending or cancelling a holding by hand, priority
   booking only shows as a label, expiry reminders (Phase 5 WhatsApp).
+- Offers and promo codes (done 2026-12-15, migration 0021). `offers` (+ `offer_services`): % off
+  with an optional cap or flat ₹ off; whole bill / services / products / chosen services; minimum
+  bill; start and end dates; total and per-client limits; new clients only; "show on my page".
+  One offer per bill: createSale locks the offer, checks it (`checkOffer` in src/server/offers.ts)
+  and splits the discount over the eligible lines after member discounts (`splitOffer` in
+  src/lib/offers.ts, also used for the POS preview), never on packages. Bills keep the offer's
+  name, code and amount; lines keep their share (`bill_items.offer_discount`). Uses are counted
+  from non-void bills, so voiding gives a use back. Page `/partner/dashboard/offers` (coupon
+  cards, states Live / Scheduled / Paused / Ended / Used up, copy code, WhatsApp share); POS
+  promo code box; offer on receipt, billing drawer and CSV; live "show online" offers on
+  `/s/[slug]`. Not built: applying codes to online bookings, auto-applied offers.
 
 **Phase 5 — growth**: WhatsApp (templates, campaigns, inbox, bot), home service, app banners,
 reports downloads, notifications, Sanwaro subscription, Hindi UI.

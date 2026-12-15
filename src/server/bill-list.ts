@@ -47,6 +47,9 @@ export interface BillRow {
   balance: number;
   status: 'PAID' | 'PARTIAL' | 'DUE';
   gstin: string | null;
+  /** The offer or promo code used; its amount is inside discount. */
+  offer: string | null;
+  offerDiscount: number;
   mode: 'CASH' | 'UPI' | 'CARD' | null;
   commission: number;
   voided: boolean;
@@ -122,6 +125,7 @@ export async function listBills(salonId: string, f: BillFilters, page = 1, limit
                        from bill_payments p where p.bill_id = b.id), '[]'::json) as payments,
              b.subtotal, b.discount, b.total, b.tax, b.tip, b.paid, (b.total + b.tip - b.paid) as balance,
              b.status, b.gstin, b.payment_mode as mode,
+             coalesce(b.offer_code, b.offer_name) as offer, b.offer_discount as "offerDiscount",
              coalesce((select sum(e.amount) from staff_earnings e where e.bill_id = b.id and e.voided_at is null), 0)::int as commission,
              (b.voided_at is not null) as voided, b.void_reason as "voidReason", b.voided_at as "voidedAt",
              cu.name as "createdByName"

@@ -347,7 +347,12 @@ function BillDrawer({
 
       <dl className="mt-4 space-y-1.5 text-sm">
         <Line label="Subtotal" value={inr(bill.subtotal)} />
-        {bill.discount > 0 && <Line label="Discount" value={`−${inr(bill.discount)}`} />}
+        {bill.discount - bill.offerDiscount > 0 && (
+          <Line label="Discount" value={`−${inr(bill.discount - bill.offerDiscount)}`} />
+        )}
+        {bill.offerDiscount > 0 && (
+          <Line label={`Offer ${bill.offer ?? ''}`} value={`−${inr(bill.offerDiscount)}`} />
+        )}
         {bill.tax > 0 && <Line label="Includes GST" value={inr(bill.tax)} />}
         {bill.tip > 0 && <Line label="Tip" value={inr(bill.tip)} />}
         <div className="flex justify-between border-t border-border pt-2 text-base">

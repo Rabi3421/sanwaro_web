@@ -143,6 +143,10 @@ export interface Receipt {
   payments: { mode: PaymentMode; amount: number }[];
   subtotal: number;
   discount: number;
+  /** Part of the discount that came from an offer or promo code. */
+  offerName: string | null;
+  offerCode: string | null;
+  offerDiscount: number;
   total: number;
   tax: number;
   tip: number;
@@ -157,6 +161,7 @@ export async function getReceipt(code: string): Promise<Receipt | null> {
     select s.name as "salonName", s.address as "salonAddress", s.city as "salonCity",
            b.gstin, b.gst_rate::float8 as "gstRate",
            b.bill_no as "billNo", b.paid_at as "paidAt",
+           b.offer_name as "offerName", b.offer_code as "offerCode", b.offer_discount as "offerDiscount",
            nullif(c.name, 'Walk-in') as "customerName",
            (select string_agg(distinct split_part(coalesce(m.display_name, u.name), ' ', 1), ', ')
               from bill_items i join users u on u.id = i.staff_id

@@ -84,10 +84,18 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
                   <span>Subtotal</span>
                   <span>{inr(r.subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-success-foreground">
-                  <span>Discount</span>
-                  <span>−{inr(r.discount)}</span>
-                </div>
+                {r.discount - r.offerDiscount > 0 && (
+                  <div className="flex justify-between text-success-foreground">
+                    <span>Discount</span>
+                    <span>−{inr(r.discount - r.offerDiscount)}</span>
+                  </div>
+                )}
+                {r.offerDiscount > 0 && (
+                  <div className="flex justify-between text-success-foreground">
+                    <span>Offer {r.offerCode ?? r.offerName}</span>
+                    <span>−{inr(r.offerDiscount)}</span>
+                  </div>
+                )}
               </>
             )}
             {r.tax > 0 && (

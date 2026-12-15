@@ -7,6 +7,8 @@ import { normalizeIndianPhone } from './phone';
 import { gstInside, type PosMode } from '@/lib/pos';
 import { qtyUnit } from '@/lib/products';
 import { memberDiscount } from '@/lib/packages';
+import { splitOffer } from '@/lib/offers';
+import { checkOffer, liveOffers, OfferError, type PosOffer } from './offers';
 
 /**
  * Point of sale. One function, createSale, makes every bill: POS walk-ins, settling a visit
@@ -66,6 +68,8 @@ const saleInput = z.object({
     z.object({ type: z.literal('GUEST') }),
   ]),
   lines: z.array(lineInput).min(1, 'Add something to the bill').max(30),
+  /** One offer or promo code on the whole bill. */
+  offerId: z.string().uuid().optional(),
   tip: z.number().int('Whole rupees only').min(0).max(20000).default(0),
   payments: z
     .array(
@@ -345,13 +349,10 @@ export async function createSale(
       const pctOf = new Map(members.map((m) => [m.user_id, m.pct]));
 
       const rate = salon.gst_enabled ? Number(salon.gst_rate) : 0;
-      const lines = d.lines.map((l, i) => {
-        const staffId =
-          l.kind === 'ITEM' ? null : l.staffId === undefined ? (appt?.staff_id ?? null) : l.staffId;
-        if (staffId && !pctOf.has(staffId))
-          throw new SaleError('One of the stylists is no longer on your team.');
+
+      // Each line's own discount first: typed in, member %, or a prepaid session (all of it).
+      const own = d.lines.map((l) => {
         const gross = l.qty * l.unitPrice;
-        // A session from a package covers the whole line; a member gets at least their discount.
         const h = l.holdingId ? holding.get(l.holdingId)! : null;
         const memberPct = !h
           ? 0
@@ -360,12 +361,40 @@ export async function createSale(
             : h.product_discount_pct;
         if (l.use === 'DISCOUNT' && memberPct <= 0)
           throw new SaleError(`${h!.name} gives no discount on this.`);
-        const discount =
-          l.use === 'SESSION'
-            ? gross
-            : l.use === 'DISCOUNT'
-              ? Math.max(l.discount, memberDiscount(gross, memberPct))
-              : l.discount;
+        return l.use === 'SESSION'
+          ? gross
+          : l.use === 'DISCOUNT'
+            ? Math.max(l.discount, memberDiscount(gross, memberPct))
+            : l.discount;
+      });
+      // Then the bill's offer, split over the lines it covers.
+      const offer = d.offerId
+        ? await checkOffer(tx, salonId, d.offerId, customerId, appt?.id ?? null)
+        : null;
+      let offerPart = d.lines.map(() => 0);
+      let offerTotal = 0;
+      if (offer) {
+        const split = splitOffer(
+          offer,
+          d.lines.map((l, i) => ({
+            kind: l.kind,
+            serviceId: l.serviceId,
+            productId: l.productId,
+            net: l.qty * l.unitPrice - own[i],
+          }))
+        );
+        if (split.reason) throw new SaleError(`${offer.name}: ${split.reason}`);
+        offerPart = split.perLine;
+        offerTotal = split.total;
+      }
+
+      const lines = d.lines.map((l, i) => {
+        const staffId =
+          l.kind === 'ITEM' ? null : l.staffId === undefined ? (appt?.staff_id ?? null) : l.staffId;
+        if (staffId && !pctOf.has(staffId))
+          throw new SaleError('One of the stylists is no longer on your team.');
+        const gross = l.qty * l.unitPrice;
+        const discount = own[i] + offerPart[i];
         const total = gross - discount;
         const tax = gstInside(total, rate);
         const pct = staffId ? (pctOf.get(staffId) ?? 0) : 0;
@@ -390,6 +419,7 @@ export async function createSale(
           qty: l.qty,
           unitPrice: l.unitPrice,
           discount,
+          offerDiscount: offerPart[i],
           total,
           tax,
           staffId,
@@ -471,12 +501,14 @@ export async function createSale(
           [bill] = await tx.savepoint(
             (sp) => sp<{ id: string; bill_no: number }[]>`
             insert into bills (salon_id, customer_id, appointment_id, subtotal, discount, total, tip, tax,
-                               gst_rate, gstin, paid, status, kind, payment_mode, bill_no, receipt_code, created_by)
+                               gst_rate, gstin, paid, status, kind, payment_mode, bill_no, receipt_code, created_by,
+                               offer_id, offer_name, offer_code, offer_discount)
             values (${salonId}, ${customerId}, ${appointmentId}, ${subtotal}::int, ${discount}::int, ${total}::int,
                     ${d.tip}::int, ${tax}::int, ${rate ? rate : null}, ${rate ? salon.gstin : null},
                     ${paid}::int, ${status}, ${appointmentId ? 'VISIT' : 'SALE'}, ${mainMode},
                     (select coalesce(max(bill_no), 0) + 1 from bills where salon_id = ${salonId}),
-                    ${receiptCode}, ${actorId})
+                    ${receiptCode}, ${actorId}, ${offer?.id ?? null}, ${offer?.name ?? null},
+                    ${offer?.code ?? null}, ${offerTotal}::int)
             returning id, bill_no`
           );
         } catch (e) {
@@ -489,10 +521,11 @@ export async function createSale(
       for (const l of lines) {
         await tx`
           insert into bill_items (bill_id, salon_id, position, kind, service_id, product_id, package_id,
-                                  holding_id, name, qty, unit_price, discount, total, tax, staff_id, commission)
+                                  holding_id, name, qty, unit_price, discount, offer_discount, total, tax, staff_id,
+                                  commission)
           values (${bill.id}, ${salonId}, ${l.position}, ${l.kind}, ${l.serviceId}, ${l.productId}, ${l.packageId},
-                  ${l.holdingId}, ${l.name}, ${l.qty}::int, ${l.unitPrice}::int, ${l.discount}::int, ${l.total}::int,
-                  ${l.tax}::int, ${l.staffId}, ${l.commission}::int)`;
+                  ${l.holdingId}, ${l.name}, ${l.qty}::int, ${l.unitPrice}::int, ${l.discount}::int,
+                  ${l.offerDiscount}::int, ${l.total}::int, ${l.tax}::int, ${l.staffId}, ${l.commission}::int)`;
       }
       for (const w of sessionsWanted.values()) {
         await tx`update holding_items set used = used + ${w.qty}::int
@@ -552,6 +585,7 @@ export async function createSale(
         paid: result.paid,
         tip: d.tip,
         mode: d.mode as PosMode,
+        offerId: d.offerId ?? null,
         payments: d.payments,
       },
     });
@@ -565,7 +599,7 @@ export async function createSale(
       receiptCode: result.receiptCode,
     };
   } catch (e) {
-    if (e instanceof SaleError) return { ok: false, error: e.message };
+    if (e instanceof SaleError || e instanceof OfferError) return { ok: false, error: e.message };
     if ((e as { constraint_name?: string }).constraint_name === 'bills_one_per_appointment')
       return { ok: false, error: 'This visit is already paid.' };
     throw e;
@@ -674,12 +708,13 @@ export interface PosData {
   services: PosService[];
   products: PosProduct[];
   plans: PosPlan[];
+  offers: PosOffer[];
   staff: PosStaff[];
   toSettle: PosVisit[];
 }
 
 export async function getPosData(salonId: string): Promise<PosData> {
-  const [[salon], services, products, staff, toSettle, plans] = await Promise.all([
+  const [[salon], services, products, staff, toSettle, plans, offers] = await Promise.all([
     sql<PosData['salon'][]>`
       select name, gst_enabled as "gstEnabled", gst_rate::float8 as "gstRate", upi_id as "upiId"
       from salons where id = ${salonId}`,
@@ -725,8 +760,9 @@ export async function getPosData(salonId: string): Promise<PosData> {
                        where i.package_id = p.id), '[]'::json) as items
       from packages p where p.salon_id = ${salonId} and p.active
       order by p.kind, p.price, lower(p.name)`,
+    liveOffers(salonId),
   ]);
-  return { salon, services, products, plans, staff, toSettle };
+  return { salon, services, products, plans, offers, staff, toSettle };
 }
 
 export interface CustomerHit {

@@ -27,6 +27,8 @@ import {
 } from '@/lib/packages';
 import type { CustomerHit, PosData, PosPlan, PosVisit } from '@/server/pos';
 import type { Holding } from '@/server/packages';
+import type { PosOffer } from '@/server/offers';
+import { cleanCode, offerHeadline, splitOffer } from '@/lib/offers';
 import { createSaleAction, searchCustomersAction, walletAction } from './actions';
 
 interface CartLine {
@@ -214,7 +216,25 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
           ? customer.phone.trim() || null
           : null;
 
-  const priced = cart.map((l) => ({ ...l, discount: lineDiscount(l, wallet) }));
+  const [offerId, setOfferId] = useState<string | null>(null);
+  const offer = offerId ? (data.offers.find((o) => o.id === offerId) ?? null) : null;
+  // The same split the server makes: the offer on top of each line's own discount.
+  const own = cart.map((l) => lineDiscount(l, wallet));
+  const offerSplit = offer
+    ? splitOffer(
+        offer,
+        cart.map((l, i) => ({
+          kind: l.kind,
+          serviceId: l.serviceId,
+          productId: l.productId,
+          net: l.qty * l.unitPrice - own[i],
+        }))
+      )
+    : null;
+  const priced = cart.map((l, i) => ({
+    ...l,
+    discount: own[i] + (offerSplit?.perLine[i] ?? 0),
+  }));
   const totals = cartTotals(priced, toInt(tip), gstRate);
   const paid = payments.reduce((a, p) => a + toInt(p.amount), 0);
   const balance = totals.due - paid;
@@ -228,6 +248,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
     setPayments([]);
     setError('');
     setDone(null);
+    setOfferId(null);
   };
 
   const switchMode = (m: PosMode) => {
@@ -345,6 +366,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
     if (!cart.length) return setError('Add something to the bill first.');
     if (balance < 0) return setError('Payments add up to more than the bill.');
     if (mode === 'SETTLE' && !visit) return setError('Pick the visit to settle.');
+    if (offer && offerSplit?.reason) return setError(`${offer.name}: ${offerSplit.reason}`);
     if (cart.some((l) => l.kind === 'PACKAGE') && !clientPhone)
       return setError(
         'A package or membership belongs to a client. Pick the client, or add their name and mobile number.'
@@ -381,6 +403,7 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
           discount: l.use === 'SESSION' ? 0 : Math.min(l.discount, l.qty * l.unitPrice),
           staffId: l.kind === 'SERVICE' ? l.staffId : undefined,
         })),
+        offerId: offer?.id,
         tip: toInt(tip),
         payments: payments
           .filter((p) => toInt(p.amount) > 0)
@@ -527,9 +550,30 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
             )}
           </div>
 
+          {data.offers.length > 0 && cart.length > 0 && (
+            <OfferBox
+              offers={data.offers}
+              offer={offer}
+              amount={offerSplit?.total ?? 0}
+              reason={offerSplit?.reason ?? null}
+              onChange={(id) => {
+                setOfferId(id);
+                setPayments([]);
+              }}
+            />
+          )}
+
           <dl className="space-y-1.5 border-t border-border px-5 py-4 text-sm">
             <Row label="Subtotal" value={inr(totals.subtotal)} />
-            {totals.discount > 0 && <Row label="Discount" value={`−${inr(totals.discount)}`} />}
+            {totals.discount - (offerSplit?.total ?? 0) > 0 && (
+              <Row label="Discount" value={`−${inr(totals.discount - (offerSplit?.total ?? 0))}`} />
+            )}
+            {offer && (offerSplit?.total ?? 0) > 0 && (
+              <Row
+                label={`Offer ${offer.code ?? offer.name}`}
+                value={`−${inr(offerSplit!.total)}`}
+              />
+            )}
             {gstRate > 0 && <Row label={`Includes GST ${gstRate}%`} value={inr(totals.tax)} />}
             <div className="flex items-center justify-between gap-2 pt-1">
               <dt className="text-muted-foreground">Tip</dt>
@@ -1427,6 +1471,110 @@ function WalletCard({ wallet }: { wallet: Holding[] }) {
         })}
       </ul>
     </section>
+  );
+}
+
+/** Apply one offer to the bill: type its code or pick it from today's live offers. */
+function OfferBox({
+  offers,
+  offer,
+  amount,
+  reason,
+  onChange,
+}: {
+  offers: PosOffer[];
+  offer: PosOffer | null;
+  amount: number;
+  reason: string | null;
+  onChange: (id: string | null) => void;
+}) {
+  const [code, setCode] = useState('');
+  const [miss, setMiss] = useState('');
+  const apply = () => {
+    const c = cleanCode(code);
+    const hit = offers.find((o) => o.code === c);
+    if (!hit) return setMiss(c ? `No live offer with the code ${c}.` : 'Type a code.');
+    setMiss('');
+    setCode('');
+    onChange(hit.id);
+  };
+  if (offer)
+    return (
+      <div className="border-t border-border px-5 py-3">
+        <div className="flex items-center gap-3 rounded-xl border border-dashed border-success bg-success-soft/40 px-3 py-2">
+          <Icon name="TicketIcon" size={20} className="flex-shrink-0 text-success-foreground" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="truncate font-semibold text-foreground">
+              {offer.name}
+              {offer.code && <span className="ml-1.5 font-mono text-xs">{offer.code}</span>}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {offerHeadline(offer)}
+              {amount > 0 && <> · saves {inr(amount)}</>}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange(null)}
+            className="text-sm font-semibold text-danger-foreground hover:underline"
+          >
+            Remove
+          </button>
+        </div>
+        {reason && <p className="mt-1.5 text-xs font-medium text-warning-foreground">{reason}</p>}
+        {(offer.perClientLimit !== null || offer.newClientsOnly) && !reason && (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {offer.newClientsOnly
+              ? 'For new clients only'
+              : `Up to ${offer.perClientLimit} per client`}
+            . Checked when you save.
+          </p>
+        )}
+      </div>
+    );
+  return (
+    <div className="border-t border-border px-5 py-3">
+      <div className="flex gap-2">
+        <input
+          value={code}
+          onChange={(e) => setCode(cleanCode(e.target.value))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              apply();
+            }
+          }}
+          placeholder="Promo code"
+          aria-label="Promo code"
+          className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 font-mono text-sm uppercase focus:border-primary focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={apply}
+          className="h-10 rounded-full border border-border px-4 text-sm font-bold text-foreground hover:bg-muted"
+        >
+          Apply
+        </button>
+      </div>
+      <select
+        value=""
+        onChange={(e) => {
+          setMiss('');
+          if (e.target.value) onChange(e.target.value);
+        }}
+        aria-label="Pick an offer"
+        className="mt-2 h-10 w-full rounded-xl border border-border bg-card px-2 text-sm text-muted-foreground"
+      >
+        <option value="">Or pick an offer ({offers.length} live)</option>
+        {offers.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name} · {offerHeadline(o)}
+            {o.code ? ` · ${o.code}` : ''}
+          </option>
+        ))}
+      </select>
+      {miss && <p className="mt-1.5 text-xs font-medium text-danger-foreground">{miss}</p>}
+    </div>
   );
 }
 

@@ -10,6 +10,8 @@ import {
   weeklyOffText,
 } from '@/components/booking/labels';
 import { getPublicSalon } from '@/server/booking';
+import { publicOffers } from '@/server/offers';
+import { offerHeadline } from '@/lib/offers';
 import { formatPhone } from '@/server/phone';
 import { serviceCategories } from '@/data/serviceCategories';
 import { minutesLabel, toMinutes } from '@/lib/slots';
@@ -37,6 +39,7 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
   const { slug } = await params;
   const salon = await getPublicSalon(slug);
   if (!salon) notFound();
+  const offers = await publicOffers(salon.id);
 
   const bookable = salon.stylists.length > 0 && salon.services.length > 0;
   const photos = [...salon.photos].sort((a, b) =>
@@ -120,6 +123,44 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
             </p>
             {salon.description && (
               <p className="mt-5 max-w-2xl leading-relaxed text-foreground">{salon.description}</p>
+            )}
+
+            {offers.length > 0 && (
+              <section className="mt-8" aria-labelledby="offers">
+                <h2 id="offers" className="font-display text-2xl font-semibold text-foreground">
+                  Offers
+                </h2>
+                <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {offers.map((o) => (
+                    <li
+                      key={o.id}
+                      className="flex items-center gap-4 rounded-2xl border border-dashed border-primary bg-primary-soft/40 p-4"
+                    >
+                      <Icon name="TicketIcon" size={28} className="flex-shrink-0 text-primary" />
+                      <div className="min-w-0">
+                        <p className="font-bold text-foreground">{o.name}</p>
+                        <p className="text-sm text-primary-dark">
+                          {offerHeadline(o)}
+                          {o.minBill > 0 && ` on bills over ₹${o.minBill.toLocaleString('en-IN')}`}
+                          {o.newClientsOnly && ' · first visit'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {o.code ? (
+                            <>
+                              Show code <span className="font-mono font-bold">{o.code}</span> at the
+                              salon
+                            </>
+                          ) : (
+                            'Ask at the salon'
+                          )}
+                          {o.endsOn &&
+                            ` · till ${new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(new Date(`${o.endsOn}T00:00:00`))}`}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
 
             <section className="mt-10" aria-labelledby="menu">
