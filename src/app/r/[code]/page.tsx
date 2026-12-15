@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { getReceipt } from '@/server/billing';
+import { reviewForReceipt } from '@/server/reviews';
+import RateVisit from './RateVisit';
 
 export const metadata: Metadata = { title: 'Receipt', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -12,7 +14,7 @@ const MODE: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
 /** Public receipt opened from the WhatsApp message. The random code in the link is the key. */
 export default async function ReceiptPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  const r = await getReceipt(code);
+  const [r, review] = await Promise.all([getReceipt(code), reviewForReceipt(code)]);
   if (!r) notFound();
 
   const when = new Intl.DateTimeFormat('en-IN', {
@@ -150,6 +152,23 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
           )}
         </div>
       </div>
+      {review && (review.canReview || review.rating !== null) && (
+        <div className="mt-6 w-full max-w-sm">
+          {review.canReview ? (
+            <RateVisit
+              code={code}
+              salonName={r.salonName}
+              rating={review.rating}
+              body={review.body}
+              reply={review.reply}
+            />
+          ) : (
+            <p className="text-center text-sm text-muted-foreground">
+              You rated this visit {review.rating} out of 5.
+            </p>
+          )}
+        </div>
+      )}
       <div className="mt-6 flex items-center gap-2 text-xs text-muted-foreground">
         Powered by
         <Image src="/assets/brand/logo-terracotta.png" alt="Sanwaro" width={72} height={20} />

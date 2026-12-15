@@ -39,7 +39,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | Billing | Bills exist (no list page), receipts `/r/<code>`, owner void | **Billing list + invoice view + CSV. Phase 1.** Pay balance / refund come with Phase 2 |
 | Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
 | Products / Packages / Memberships | Products with stock (Phase 3); packages and memberships (Phase 4) | Gift cards, prepaid wallet later |
-| Offers / Loyalty / Reviews | Offers, promo codes, loyalty points (Phase 4) | Review replies: Phase 4 |
+| Offers / Loyalty / Reviews | Offers, promo codes, loyalty points, reviews + replies (Phase 4) | Review moderation later |
 | Clients | Segments, LTV, repeat rate, block, import/export (Phase 3) | Groups/tags, campaigns: Phase 5 |
 | Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
 | Locations | One salon per membership; `/choose` to switch | Location switcher in the top bar (Phase 1, uses existing memberships). Real multi-branch "business" later |
@@ -133,6 +133,15 @@ offers/promo codes, loyalty points, reviews with replies.
   `/partner/dashboard/loyalty` (rules, totals, clients with points, activity); POS points box and
   earn preview; client panel balance + adjust with a reason; receipt shows points used/earned.
   Not built: telling clients their balance by SMS/WhatsApp (Phase 5), points in the customer app.
+- Reviews and replies (done 2026-12-15, migration 0023). There were no reviews before. A client
+  rates a visit (1–5 stars + comment) from the receipt link `/r/<code>`: one review per bill,
+  changeable, within 60 days, not on void bills; the WhatsApp receipt messages now invite it.
+  The stylist who earned most on the bill is stored for per-stylist ratings. Page
+  `/partner/dashboard/reviews`: average, star breakdown, reply rate, by stylist, filters (needs a
+  reply, 1–3, 4–5), reply with suggested wording, edit or remove a reply. Owners can't hide or
+  delete reviews. `/s/[slug]` shows the rating under the name and a Reviews section (first name +
+  initial) with the salon's replies. Phase 4 complete. Not built: reviewing from the customer's
+  /bookings page, admin moderation of abusive reviews, rating in search results.
 
 **Phase 5 — growth**: WhatsApp (templates, campaigns, inbox, bot), home service, app banners,
 reports downloads, notifications, Sanwaro subscription, Hindi UI.

@@ -134,7 +134,7 @@ function BillForm({
       `${board.salon.name}\nBill #${paid.billNo} · Token ${entry.token}\n` +
       lines.map((l) => `${l.name}: ${inr(l.price)}`).join('\n') +
       (disc ? `\nDiscount: -${inr(disc)}` : '') +
-      `\nTotal paid: ${inr(paid.total)} (${paid.mode})\n\nReceipt: ${link}\nThank you! See you again.`;
+      `\nTotal paid: ${inr(paid.total)} (${paid.mode})\n\nReceipt: ${link}\nHow was it? Rate your visit on the receipt. See you again!`;
     return (
       <Modal
         open

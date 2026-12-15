@@ -2009,8 +2009,8 @@ function DoneScreen({
     ? whatsappLink(
         done.phone,
         done.balance > 0
-          ? `Thank you for visiting ${salonName}! Bill #${done.billNo}: ${inr(done.total)}, paid ${inr(done.paid)}, balance ${inr(done.balance)}. Receipt: ${link}`
-          : `Thank you for visiting ${salonName}! Bill #${done.billNo}: ${inr(done.total)} paid. Receipt: ${link}`
+          ? `Thank you for visiting ${salonName}! Bill #${done.billNo}: ${inr(done.total)}, paid ${inr(done.paid)}, balance ${inr(done.balance)}. Receipt (rate your visit there): ${link}`
+          : `Thank you for visiting ${salonName}! Bill #${done.billNo}: ${inr(done.total)} paid. Receipt (rate your visit there): ${link}`
       )
     : null;
   return (

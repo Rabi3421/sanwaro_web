@@ -11,6 +11,8 @@ import {
 } from '@/components/booking/labels';
 import { getPublicSalon } from '@/server/booking';
 import { publicOffers } from '@/server/offers';
+import { publicReviews } from '@/server/reviews';
+import StarRating from '@/components/ui/StarRating';
 import { offerHeadline } from '@/lib/offers';
 import { formatPhone } from '@/server/phone';
 import { serviceCategories } from '@/data/serviceCategories';
@@ -39,7 +41,7 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
   const { slug } = await params;
   const salon = await getPublicSalon(slug);
   if (!salon) notFound();
-  const offers = await publicOffers(salon.id);
+  const [offers, rated] = await Promise.all([publicOffers(salon.id), publicReviews(salon.id)]);
 
   const bookable = salon.stylists.length > 0 && salon.services.length > 0;
   const photos = [...salon.photos].sort((a, b) =>
@@ -100,6 +102,18 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
               {CATEGORY_LABEL[salon.category] ?? salon.category} · For{' '}
               {SERVES_LABEL[salon.genderType].toLowerCase()} · {salon.city}
             </p>
+            {rated.count > 0 && (
+              <a
+                href="#reviews"
+                className="mt-2 inline-flex items-center gap-2 text-sm hover:underline"
+              >
+                <StarRating value={rated.avg} size={16} />
+                <span className="font-bold text-foreground">{rated.avg.toFixed(1)}</span>
+                <span className="text-muted-foreground">
+                  ({rated.count} review{rated.count === 1 ? '' : 's'})
+                </span>
+              </a>
+            )}
             <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <span
                 className={cn(
@@ -238,6 +252,51 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
                     </li>
                   ))}
                 </ul>
+              </section>
+            )}
+
+            {rated.count > 0 && (
+              <section className="mt-10 scroll-mt-28" id="reviews" aria-labelledby="reviews-title">
+                <h2
+                  id="reviews-title"
+                  className="flex items-center gap-3 font-display text-2xl font-semibold text-foreground"
+                >
+                  Reviews
+                  <span className="flex items-center gap-1.5 font-sans text-base font-normal text-muted-foreground">
+                    <StarRating value={rated.avg} size={16} /> {rated.avg.toFixed(1)} from{' '}
+                    {rated.count}
+                  </span>
+                </h2>
+                <ul className="mt-4 space-y-3">
+                  {rated.reviews.map((v) => (
+                    <li key={v.id} className="rounded-2xl border border-border bg-card p-5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">{v.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {new Intl.DateTimeFormat('en-IN', {
+                            month: 'short',
+                            year: 'numeric',
+                          }).format(new Date(v.createdAt))}
+                        </span>
+                      </div>
+                      <StarRating value={v.rating} size={14} className="mt-1" />
+                      {v.body && (
+                        <p className="mt-2 whitespace-pre-line text-foreground">{v.body}</p>
+                      )}
+                      {v.reply && (
+                        <div className="mt-3 rounded-xl border-l-4 border-primary bg-primary-soft/40 px-4 py-2.5 text-sm">
+                          <p className="text-xs font-bold text-primary-dark">
+                            Reply from {salon.name}
+                          </p>
+                          <p className="mt-0.5 whitespace-pre-line text-foreground">{v.reply}</p>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Only clients billed at this salon can review it, from their receipt.
+                </p>
               </section>
             )}
           </div>
