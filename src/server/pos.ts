@@ -5,6 +5,7 @@ import { randomToken } from './crypto';
 import { audit } from './audit';
 import { normalizeIndianPhone } from './phone';
 import { gstInside, type PosMode } from '@/lib/pos';
+import { qtyUnit } from '@/lib/products';
 
 /**
  * Point of sale. One function, createSale, makes every bill: POS walk-ins, settling a visit
@@ -19,6 +20,8 @@ export type PayMode = (typeof MODES)[number];
 const lineInput = z.object({
   kind: z.enum(['SERVICE', 'ITEM']),
   serviceId: z.string().uuid().optional(),
+  /** An ITEM from the product list; its stock goes down. Without it, a typed-in item. */
+  productId: z.string().uuid().optional(),
   name: z.string().trim().max(80).optional(),
   qty: z.number().int().min(1, 'Quantity must be at least 1').max(99),
   unitPrice: z.number({ message: 'Enter a price' }).int('Whole rupees only').min(0).max(200000),
@@ -85,7 +88,9 @@ export async function createSale(
     return { ok: false, error: 'Pick the visit to settle.' };
   for (const l of d.lines) {
     if (l.kind === 'SERVICE' && !l.serviceId) return { ok: false, error: 'Pick a service.' };
-    if (l.kind === 'ITEM' && !l.name) return { ok: false, error: 'Give every item a name.' };
+    if (l.kind === 'ITEM' && !l.name && !l.productId)
+      return { ok: false, error: 'Give every item a name.' };
+    if (l.kind === 'SERVICE' && l.productId) return { ok: false, error: 'Pick a service.' };
     if (l.discount > l.qty * l.unitPrice)
       return { ok: false, error: 'A discount can’t be more than the line’s price.' };
   }
@@ -130,6 +135,40 @@ export async function createSale(
         throw new SaleError('Some services are not on this salon’s menu. Refresh the page.');
       const svc = new Map(services.map((s) => [s.id, s]));
 
+      // Products: lock the rows, check they can be sold and that there is enough on the shelf.
+      const wanted = new Map<string, number>();
+      for (const l of d.lines)
+        if (l.productId) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + l.qty);
+      const products = wanted.size
+        ? await tx<
+            {
+              id: string;
+              name: string;
+              stock: number;
+              unit: string;
+              active: boolean;
+              use: string;
+            }[]
+          >`
+            select id, name, stock, unit, active, use from products
+            where salon_id = ${salonId} and id = any(${[...wanted.keys()]}::uuid[])
+            order by id for update`
+        : [];
+      if (products.length !== wanted.size)
+        throw new SaleError('Some products are not on your list any more. Refresh the page.');
+      const prod = new Map(products.map((p) => [p.id, p]));
+      for (const p of products) {
+        if (!p.active || p.use === 'PROFESSIONAL')
+          throw new SaleError(`${p.name} is not for sale. Refresh the page.`);
+        const n = wanted.get(p.id)!;
+        if (n > p.stock)
+          throw new SaleError(
+            p.stock === 0
+              ? `${p.name} is out of stock. If you have it, correct the count under Catalog → Products.`
+              : `Only ${qtyUnit(p.stock, p.unit)} of ${p.name} in stock. Lower the quantity or correct the count under Catalog → Products.`
+          );
+      }
+
       const members = await tx<{ user_id: string; pct: number }[]>`
         select user_id, commission_pct::float8 as pct from salon_members
         where salon_id = ${salonId} and active and removed_at is null`;
@@ -148,7 +187,13 @@ export async function createSale(
           position: i,
           kind: l.kind,
           serviceId: l.kind === 'SERVICE' ? l.serviceId! : null,
-          name: l.kind === 'SERVICE' ? svc.get(l.serviceId!)!.name : l.name!,
+          productId: l.kind === 'ITEM' ? (l.productId ?? null) : null,
+          name:
+            l.kind === 'SERVICE'
+              ? svc.get(l.serviceId!)!.name
+              : l.productId
+                ? prod.get(l.productId)!.name
+                : l.name!,
           qty: l.qty,
           unitPrice: l.unitPrice,
           discount: l.discount,
@@ -282,11 +327,17 @@ export async function createSale(
 
       for (const l of lines) {
         await tx`
-          insert into bill_items (bill_id, salon_id, position, kind, service_id, name, qty, unit_price,
-                                  discount, total, tax, staff_id, commission)
-          values (${bill.id}, ${salonId}, ${l.position}, ${l.kind}, ${l.serviceId}, ${l.name}, ${l.qty}::int,
+          insert into bill_items (bill_id, salon_id, position, kind, service_id, product_id, name, qty,
+                                  unit_price, discount, total, tax, staff_id, commission)
+          values (${bill.id}, ${salonId}, ${l.position}, ${l.kind}, ${l.serviceId}, ${l.productId}, ${l.name}, ${l.qty}::int,
                   ${l.unitPrice}::int, ${l.discount}::int, ${l.total}::int, ${l.tax}::int, ${l.staffId},
                   ${l.commission}::int)`;
+      }
+      for (const [productId, n] of wanted) {
+        const after = prod.get(productId)!.stock - n;
+        await tx`update products set stock = ${after}::int, updated_at = now() where id = ${productId}`;
+        await tx`insert into stock_moves (salon_id, product_id, reason, change, stock_after, bill_id, created_by)
+                 values (${salonId}, ${productId}, 'SOLD', ${-n}::int, ${after}::int, ${bill.id}, ${actorId})`;
       }
       for (const p of d.payments) {
         await tx`insert into bill_payments (bill_id, salon_id, mode, amount, created_by)
@@ -398,6 +449,17 @@ export interface PosService {
   price: number;
   durationMin: number;
 }
+export interface PosProduct {
+  id: string;
+  name: string;
+  brand: string | null;
+  category: string | null;
+  price: number;
+  mrp: number | null;
+  stock: number;
+  unit: string;
+  reorderLevel: number;
+}
 export interface PosStaff {
   userId: string;
   name: string;
@@ -415,18 +477,23 @@ export interface PosVisit {
 export interface PosData {
   salon: { name: string; gstEnabled: boolean; gstRate: number; upiId: string | null };
   services: PosService[];
+  products: PosProduct[];
   staff: PosStaff[];
   toSettle: PosVisit[];
 }
 
 export async function getPosData(salonId: string): Promise<PosData> {
-  const [[salon], services, staff, toSettle] = await Promise.all([
+  const [[salon], services, products, staff, toSettle] = await Promise.all([
     sql<PosData['salon'][]>`
       select name, gst_enabled as "gstEnabled", gst_rate::float8 as "gstRate", upi_id as "upiId"
       from salons where id = ${salonId}`,
     sql<PosService[]>`
       select id, name, category, price, duration_min as "durationMin"
       from services where salon_id = ${salonId} and active order by category, name`,
+    sql<PosProduct[]>`
+      select id, name, brand, category, price, mrp, stock, unit, reorder_level as "reorderLevel"
+      from products where salon_id = ${salonId} and active and use <> 'PROFESSIONAL'
+      order by lower(name) limit 2000`,
     sql<PosStaff[]>`
       select m.user_id as "userId", coalesce(m.display_name, u.name, 'Staff') as name
       from salon_members m join users u on u.id = m.user_id
@@ -448,7 +515,7 @@ export async function getPosData(salonId: string): Promise<PosData> {
       order by coalesce(a.finished_at, a.started_at) desc nulls last
       limit 40`,
   ]);
-  return { salon, services, staff, toSettle };
+  return { salon, services, products, staff, toSettle };
 }
 
 export interface CustomerHit {

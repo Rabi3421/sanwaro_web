@@ -38,7 +38,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | POS | Bill dialog on a queue visit only (services, one discount, one payment mode) | Whole POS. Needs bill lines not tied to a visit, products, split/partial payments, tip, GST. **Phase 2** |
 | Billing | Bills exist (no list page), receipts `/r/<code>`, owner void | **Billing list + invoice view + CSV. Phase 1.** Pay balance / refund come with Phase 2 |
 | Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
-| Products / Packages / Memberships | — | New. Phase 3–4 |
+| Products / Packages / Memberships | Products with stock (Phase 3) | Packages, memberships: Phase 4 |
 | Offers / Loyalty / Reviews | Reviews "Soon" | Phase 4 |
 | Clients | List + notes + history | Segments, LTV, repeat rate, blacklist, CSV. Phase 3 |
 | Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
@@ -71,8 +71,14 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
   `bill_payments`. Refunds are not built yet: void a bill and settle the money by hand.
 
 **Phase 3 — catalog and clients**
-- Service categories (tree, image), service photo, MRP vs price, per-service commission.
-- Products + stock movements + reorder level. Client segments, LTV, repeat rate, blacklist, CSV.
+- Products + stock (done 2026-12-15, migration 0017): `products` (brand, SKU, category, type
+  Retail / Salon use / Both, unit, price, MRP, cost, reorder level) and `stock_moves` (opening,
+  received, sold, used, damaged, count, returned), each with the stock after it. Products page
+  with tiles (products, low, out, stock value), low-stock alert, filters, stock drawer with
+  history, CSV and reorder-list CSV. POS Products tab: stock shown, can't sell more than in
+  stock; salon-use items aren't sold. Voiding a bill puts its products back.
+- Next: service categories (tree, image), service photo, MRP vs price, per-service commission.
+- Client segments, LTV, repeat rate, blacklist, CSV.
 - Appointments week view and owner "+ Book".
 
 **Phase 4 — retention**: packages (holdings, sessions), memberships (benefits applied in POS),

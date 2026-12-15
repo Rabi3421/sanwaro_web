@@ -27,17 +27,24 @@ export async function GET(req: Request) {
       hour12: false,
     }).format(d);
 
+  const status = (r: (typeof rows)[number]) =>
+    r.voided ? 'VOID' : r.status === 'PAID' ? 'PAID' : r.status === 'PARTIAL' ? 'PART PAID' : 'DUE';
   const head = [
     'Bill no',
     'Date and time',
     'Customer',
     'Phone',
     'Stylist',
-    'Services',
+    'Items',
     'Subtotal',
     'Discount',
     'Total',
-    'Paid by',
+    'GST included',
+    'GSTIN',
+    'Tip',
+    'Paid',
+    'Balance',
+    'Payments',
     'Commission',
     'Status',
     'Void reason',
@@ -49,13 +56,18 @@ export async function GET(req: Request) {
       r.customerName ?? 'Walk-in',
       r.customerPhone,
       r.stylistName,
-      r.items.join('; '),
+      r.lines.map((l) => (l.qty > 1 ? `${l.name} x${l.qty}` : l.name)).join('; '),
       r.subtotal,
       r.discount,
       r.total,
-      r.mode,
+      r.tax,
+      r.gstin,
+      r.tip,
+      r.paid,
+      r.voided ? 0 : r.balance,
+      r.payments.map((p) => `${p.mode} ${p.amount}`).join('; '),
       r.commission,
-      r.voided ? 'VOID' : 'PAID',
+      status(r),
       r.voidReason,
     ]
       .map(cell)

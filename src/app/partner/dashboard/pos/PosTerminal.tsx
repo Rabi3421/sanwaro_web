@@ -16,6 +16,7 @@ import {
   type PayMode,
   type PosMode,
 } from '@/lib/pos';
+import { qtyUnit, stockState } from '@/lib/products';
 import type { CustomerHit, PosData, PosVisit } from '@/server/pos';
 import { createSaleAction, searchCustomersAction } from './actions';
 
@@ -23,6 +24,9 @@ interface CartLine {
   key: string;
   kind: 'SERVICE' | 'ITEM';
   serviceId?: string;
+  productId?: string;
+  /** For a product: how many are in stock, the most this line can sell. */
+  maxQty?: number;
   name: string;
   qty: number;
   unitPrice: number;
@@ -123,6 +127,30 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
     });
   };
 
+  const addProduct = (id: string) => {
+    const p = data.products.find((x) => x.id === id)!;
+    setCart((c) => {
+      const same = c.find((l) => l.productId === id);
+      if (same)
+        return c.map((l) => (l === same ? { ...l, qty: Math.min(p.stock, 99, l.qty + 1) } : l));
+      if (p.stock < 1) return c;
+      return [
+        ...c,
+        {
+          key: key(),
+          kind: 'ITEM',
+          productId: id,
+          maxQty: p.stock,
+          name: p.name,
+          qty: 1,
+          unitPrice: p.price,
+          discount: 0,
+          staffId: null,
+        },
+      ];
+    });
+  };
+
   const addItem = (name: string, price: number, qty: number) =>
     setCart((c) => [
       ...c,
@@ -181,7 +209,8 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
         lines: cart.map((l) => ({
           kind: l.kind,
           serviceId: l.serviceId,
-          name: l.kind === 'ITEM' ? l.name : undefined,
+          productId: l.productId,
+          name: l.kind === 'ITEM' && !l.productId ? l.name : undefined,
           qty: l.qty,
           unitPrice: l.unitPrice,
           discount: Math.min(l.discount, l.qty * l.unitPrice),
@@ -274,6 +303,8 @@ export default function PosTerminal({ data, readOnly }: { data: PosData; readOnl
           defaultStaff={defaultStaff}
           setDefaultStaff={setDefaultStaff}
           onService={addService}
+          onProduct={addProduct}
+          inCart={cart}
           onItem={addItem}
           disabled={mode === 'SETTLE' && !visit}
         />
@@ -711,6 +742,8 @@ function Catalog({
   defaultStaff,
   setDefaultStaff,
   onService,
+  onProduct,
+  inCart,
   onItem,
   disabled,
 }: {
@@ -720,18 +753,22 @@ function Catalog({
   defaultStaff: string | null;
   setDefaultStaff: (id: string | null) => void;
   onService: (id: string) => void;
+  onProduct: (id: string) => void;
+  inCart: CartLine[];
   onItem: (name: string, price: number, qty: number) => void;
   disabled: boolean;
 }) {
-  type Tab = 'services' | 'item';
-  const [tab, setTab] = useState<Tab>(mode === 'SELL' ? 'item' : 'services');
+  type Tab = 'services' | 'products' | 'item';
+  const sellTab: Tab = data.products.length ? 'products' : 'item';
+  const [tab, setTab] = useState<Tab>(mode === 'SELL' ? sellTab : 'services');
   const [q, setQ] = useState('');
+  const [pq, setPq] = useState('');
   const [category, setCategory] = useState('');
   const [itemName, setItemName] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemQty, setItemQty] = useState('1');
 
-  useEffect(() => setTab(mode === 'SELL' ? 'item' : 'services'), [mode]);
+  useEffect(() => setTab(mode === 'SELL' ? sellTab : 'services'), [mode, sellTab]);
 
   const categories = useMemo(
     () => [...new Set(data.services.map((s) => s.category))].sort(),
@@ -751,8 +788,8 @@ function Catalog({
     off?: boolean;
   }[] = [
     { value: 'services', label: 'Services', icon: 'ScissorsIcon', off: mode === 'SELL' },
+    { value: 'products', label: 'Products', icon: 'ShoppingBagIcon' },
     { value: 'item', label: 'Other item', icon: 'PlusCircleIcon' },
-    { value: 'soon', label: 'Products', icon: 'ShoppingBagIcon', soon: true },
     { value: 'soon', label: 'Packages', icon: 'CubeIcon', soon: true },
     { value: 'soon', label: 'Memberships', icon: 'IdentificationIcon', soon: true },
   ];
@@ -875,6 +912,16 @@ function Catalog({
             </div>
           )}
         </>
+      ) : tab === 'products' ? (
+        <ProductGrid
+          products={data.products}
+          q={pq}
+          setQ={setPq}
+          inCart={inCart}
+          gstRate={gstRate}
+          disabled={disabled}
+          onPick={onProduct}
+        />
       ) : (
         <form
           className="mt-4 grid gap-2 sm:grid-cols-[1fr,140px,90px,auto]"
@@ -913,11 +960,131 @@ function Catalog({
             Add
           </button>
           <p className="text-xs text-muted-foreground sm:col-span-4">
-            For products and anything not on your menu. A product list with stock is coming next.
+            For anything not on your product list or menu. Stock isn’t tracked for these.
           </p>
         </form>
       )}
     </section>
+  );
+}
+
+function ProductGrid({
+  products,
+  q,
+  setQ,
+  inCart,
+  gstRate,
+  disabled,
+  onPick,
+}: {
+  products: PosData['products'];
+  q: string;
+  setQ: (v: string) => void;
+  inCart: CartLine[];
+  gstRate: number;
+  disabled: boolean;
+  onPick: (id: string) => void;
+}) {
+  const term = q.trim().toLowerCase();
+  const shown = products.filter(
+    (p) =>
+      !term ||
+      p.name.toLowerCase().includes(term) ||
+      (p.brand ?? '').toLowerCase().includes(term) ||
+      (p.category ?? '').toLowerCase().includes(term)
+  );
+  if (!products.length)
+    return (
+      <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+        No products to sell yet. Add them under{' '}
+        <a
+          href="/partner/dashboard/products"
+          className="font-semibold text-primary hover:underline"
+        >
+          Catalog → Products
+        </a>
+        , or use “Other item”.
+      </p>
+    );
+  return (
+    <>
+      <div className="relative mt-4">
+        <Icon
+          name="MagnifyingGlassIcon"
+          size={18}
+          className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search products, brands or categories"
+          aria-label="Search products"
+          disabled={disabled}
+          className="h-11 w-full rounded-xl border border-border bg-background pl-10 pr-3 text-sm focus:border-primary focus:outline-none"
+        />
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+        {shown.map((p) => {
+          const taken = inCart.find((l) => l.productId === p.id)?.qty ?? 0;
+          const left = p.stock - taken;
+          const st = stockState(p.stock, p.reorderLevel);
+          const off = p.mrp && p.mrp > p.price ? Math.round(((p.mrp - p.price) * 100) / p.mrp) : 0;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              disabled={disabled || left < 1}
+              onClick={() => onPick(p.id)}
+              className="group rounded-xl border border-border bg-background p-3.5 text-left transition-colors hover:border-primary hover:bg-primary-soft/30 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:bg-background"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold leading-snug text-foreground">{p.name}</p>
+                  {p.brand && <p className="text-xs text-muted-foreground">{p.brand}</p>}
+                </div>
+                <Icon
+                  name="PlusCircleIcon"
+                  size={20}
+                  className="flex-shrink-0 text-muted-foreground group-hover:text-primary"
+                />
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                <span className="font-bold text-foreground">{inr(p.price)}</span>
+                {off > 0 && (
+                  <>
+                    {' '}
+                    <s>{inr(p.mrp!)}</s>{' '}
+                    <span className="font-semibold text-success-foreground">{off}% off</span>
+                  </>
+                )}
+                {gstRate > 0 && ` · GST ${gstRate}%`}
+              </p>
+              <p
+                className={cn(
+                  'mt-1 text-xs font-semibold',
+                  left < 1 || st === 'out'
+                    ? 'text-danger-foreground'
+                    : st === 'low'
+                      ? 'text-warning-foreground'
+                      : 'text-muted-foreground'
+                )}
+              >
+                {p.stock < 1
+                  ? 'Out of stock'
+                  : left < 1
+                    ? 'All in the cart'
+                    : `${qtyUnit(left, p.unit)} in stock${taken ? ` (${taken} in cart)` : ''}`}
+              </p>
+            </button>
+          );
+        })}
+        {shown.length === 0 && (
+          <p className="col-span-full py-6 text-center text-sm text-muted-foreground">
+            No product matches.
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -954,7 +1121,7 @@ function CartRow({
               : 'bg-warning-soft text-warning-foreground'
           )}
         >
-          {line.kind === 'SERVICE' ? 'Service' : 'Item'}
+          {line.kind === 'SERVICE' ? 'Service' : line.productId ? 'Product' : 'Item'}
         </span>
         <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-foreground">
           {line.name}
@@ -982,8 +1149,9 @@ function CartRow({
           <span className="w-6 text-center text-sm font-semibold tabular-nums">{line.qty}</span>
           <button
             type="button"
-            onClick={() => onChange({ qty: Math.min(99, line.qty + 1) })}
-            className="px-2 text-muted-foreground hover:text-foreground"
+            onClick={() => onChange({ qty: Math.min(line.maxQty ?? 99, 99, line.qty + 1) })}
+            disabled={line.maxQty !== undefined && line.qty >= line.maxQty}
+            className="px-2 text-muted-foreground hover:text-foreground disabled:opacity-30"
             aria-label="More"
           >
             <Icon name="PlusIcon" size={14} />
@@ -1014,6 +1182,11 @@ function CartRow({
             </option>
           ))}
         </select>
+      )}
+      {line.maxQty !== undefined && line.qty >= line.maxQty && (
+        <p className="mt-1.5 text-xs font-medium text-warning-foreground">
+          That’s all you have in stock ({line.maxQty}).
+        </p>
       )}
       {gstRate > 0 && (
         <p className="mt-1.5 flex justify-between text-xs text-muted-foreground">

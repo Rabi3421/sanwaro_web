@@ -69,15 +69,33 @@ export async function createBill(
   };
 }
 
-/** Owner only (checked by the caller). The visit goes back to "To bill"; the bill stays on record. */
+/**
+ * Owner only (checked by the caller). The visit goes back to "To bill"; the bill stays on record;
+ * products sold on it go back on the shelf.
+ */
 export async function voidBill(salonId: string, actorId: string, billId: string, reason: string) {
   if (reason.trim().length < 3) return { ok: false as const, error: 'Write a short reason.' };
-  const [bill] = await sql<{ bill_no: number; total: number }[]>`
-    update bills set voided_at = now(), voided_by = ${actorId}, void_reason = ${reason.trim()}, updated_at = now()
-    where id = ${billId} and salon_id = ${salonId} and voided_at is null
-    returning bill_no, total`;
+  const bill = await sql.begin(async (tx) => {
+    const [b] = await tx<{ bill_no: number; total: number }[]>`
+      update bills set voided_at = now(), voided_by = ${actorId}, void_reason = ${reason.trim()}, updated_at = now()
+      where id = ${billId} and salon_id = ${salonId} and voided_at is null
+      returning bill_no, total`;
+    if (!b) return null;
+    await tx`update staff_earnings set voided_at = now(), updated_at = now() where bill_id = ${billId}`;
+    const sold = await tx<{ product_id: string; n: number }[]>`
+      select product_id, sum(-change)::int as n from stock_moves
+      where bill_id = ${billId} and reason = 'SOLD' group by product_id order by product_id`;
+    for (const s of sold) {
+      if (s.n <= 0) continue;
+      const [p] = await tx<{ stock: number }[]>`
+        update products set stock = stock + ${s.n}::int, updated_at = now()
+        where id = ${s.product_id} returning stock`;
+      await tx`insert into stock_moves (salon_id, product_id, reason, change, stock_after, bill_id, created_by)
+               values (${salonId}, ${s.product_id}, 'RETURNED', ${s.n}::int, ${p.stock}::int, ${billId}, ${actorId})`;
+    }
+    return b;
+  });
   if (!bill) return { ok: false as const, error: 'This bill was not found or is already void.' };
-  await sql`update staff_earnings set voided_at = now(), updated_at = now() where bill_id = ${billId}`;
   await audit({
     actorId,
     action: 'bill.voided',
