@@ -1,0 +1,83 @@
+# Salon admin (owner dashboard) — research and build plan
+
+Source: 24 screenshots of a competitor's "Salon Admin" demo (Salon Management Software for India,
+`dashboard-demo.my-saloon.com`). We copy the **feature set and page structure**, not the look:
+everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunces + DM Sans,
+`src/components/ui`). The area lives at `/partner/dashboard/*` and is for the salon OWNER.
+
+## 1. What the reference product has, page by page
+
+| Area | Page | What it does |
+| --- | --- | --- |
+| Shell | Sidebar + top bar | Collapsible sidebar with groups (Catalog, Marketing, WhatsApp, Team & Locations expand). Top bar: collapse button, **location switcher**, language switcher, notifications bell with count, user chip. |
+| Business Summary | `/summary` | From/To date range. KPI cards: **Net revenue** (+ gross), **Paid** (+ outstanding), **Appointments** (+ % completed), **No-show rate** (+ count). Net revenue trend and Collections trend (last 6 months, latest value, % vs previous). **Top services** (revenue · bookings). **Stylist performance** (revenue · appts · commission). **Payment mix** donut (cash / online / loyalty points). |
+| Appointments | `/appointments` | List / Day / Week views, "+ Book". Tiles: today, this week, active (confirmed), cancelled. Quick filters All / Today / Tomorrow / Next 7 days / Upcoming, From/To, status. |
+| POS | `/pos` | Modes: **Walk-in, Settle appointment, Book & collect, Sell only**. Customer search, New walk-in, Guest. Catalog tabs **Services / Products / Packages / Memberships** + search; cards show price, strike-through MRP, duration or stock, GST rate. Cart: qty ±, price, discount, **stylist per line**, GST per line. Tip presets (20/50/100). **Split payments**: Cash / UPI-Card / WhatsApp pay link, add more lines, partial payment leaves a balance. "Save bill" / "Checkout". |
+| Billing | `/billing` | Invoice list (INV-YYYYMM-NNNNN), tiles All / Paid / Due, search by name, phone, invoice no, From/To, status, **Export CSV**. Row actions View / **Pay** (for partial) / Refund / Delete. Invoice modal: lines (qty, unit, tax, total), GST-inclusive totals, tip, payments list, PDF, Print, Send to customer, Refund. |
+| Home Service | `/home-service` | At-home bookings (services flagged "Home", travel fee line on invoice). |
+| Catalog | Services | **Category tree** (category → sub-category, image, counts). Service cards with photo, duration, price, MRP + % off badge, "Home" badge, per-service commission %. Grid/list toggle. |
+| | Products | Inventory: SKU, brand, type (Retail / Professional use), price, stock + unit, **reorder level** alert ("1 product at or below the reorder level", reorder list), categories, CSV export. |
+| | Packages | Prepaid bundles (e.g. 4× beard trim + 2× haircut, ₹1999, 90-day validity, sessions). **Customer holdings** with sessions used / left, expired. Sell button. |
+| | Memberships | Tiers (Silver/Gold/Platinum): price, % off services, % off products, free services per cycle, validity, auto-renew, priority booking. Customer memberships active / expired. |
+| Marketing | Offers | Promo codes: title, linked item, discount (% / flat / free item), valid period, status, active/expired tabs. |
+| | Loyalty points | Program on/off, points per ₹, redemption value (N points = ₹1), expiry days, expiry reminders. Totals + per-customer earned / redeemed / expiring. |
+| | Reviews | Review list with stylist + rating + date filters, **reply** to review. |
+| | App banners | Banners for the customer app home, ordering, live/scheduled/hidden, deep-link target. |
+| | Blog | Posts for the salon's page. |
+| WhatsApp | Account, Templates, Campaign, Recurring campaigns, Chatbot (buttons / AI), AI wallet, Chatbot flow, Inbox | WhatsApp Business API (Meta WABA) integration, bulk campaigns, AI reply bot, shared inbox. |
+| Clients | `/customers` | KPIs: customers, **avg lifetime value**, **repeat rate**, **at risk**. **Segments**: New, Regular, VIP, At risk, Lapsed, One-and-done, No-show risk, Membership upsell. All / Active / Blacklisted, sort, filters, groups, import/export CSV. |
+| Team & Locations | Staff, Locations | Staff management and **multiple branches**. |
+| Other | Report, Subscription, Notifications, Settings, Support | Downloadable reports, Sanwaro plan billing, in-app notifications. |
+
+## 2. What Sanwaro already has (as of 2026-12-15)
+
+| Reference feature | Sanwaro today | Gap |
+| --- | --- | --- |
+| Business Summary | Overview (today tiles) + Analytics (range, daily revenue, modes, top services, stylists, hours) | Combine into one Summary: 6-month trends, no-show rate, commission per stylist, payment mix donut. **Phase 1** |
+| Appointments | Bookings list, day Calendar, walk-in Queue | Week view, quick filters, "+ Book" by owner/phone. Phase 3 |
+| POS | Bill dialog on a queue visit only (services, one discount, one payment mode) | Whole POS. Needs bill lines not tied to a visit, products, split/partial payments, tip, GST. **Phase 2** |
+| Billing | Bills exist (no list page), receipts `/r/<code>`, owner void | **Billing list + invoice view + CSV. Phase 1.** Pay balance / refund come with Phase 2 |
+| Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
+| Products / Packages / Memberships | — | New. Phase 3–4 |
+| Offers / Loyalty / Reviews | Reviews "Soon" | Phase 4 |
+| Clients | List + notes + history | Segments, LTV, repeat rate, blacklist, CSV. Phase 3 |
+| Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
+| Locations | One salon per membership; `/choose` to switch | Location switcher in the top bar (Phase 1, uses existing memberships). Real multi-branch "business" later |
+| WhatsApp | Notifications print to log | Phase 5 (needs Meta WABA + MSG91/Gupshup account) |
+| Home service, banners, blog, subscription | — | Phase 5 |
+
+## 3. Build phases
+
+**Phase 1 — shell, summary, billing (started)**
+1. New dashboard shell: collapsible sidebar with expandable groups in the reference's order; top
+   bar with salon (location) switcher, notifications bell, user menu. Unbuilt pages show "Soon".
+2. Business Summary at `/partner/dashboard` with From/To range: net revenue (gross, discounts),
+   collected, appointments (% completed), no-show rate, 6-month revenue + visits trends, top
+   services, stylist performance with commission, payment mix. Keeps the getting-started card.
+3. Billing at `/partner/dashboard/billing`: tiles, search, date range, status (paid / void),
+   table, invoice drawer (lines, stylist, payment, receipt link, print), CSV export.
+
+**Phase 2 — POS and money model**
+- `bill_items` (service / product / package / membership lines with qty, unit price, discount,
+  stylist, tax rate) so a bill no longer needs a visit; `bill_payments` (mode, amount, ref) for
+  split and partial payments → status PAID / PARTIAL / DUE; `tip`; refunds as negative payments.
+- Salon tax settings: GST registered? GSTIN, prices inclusive/exclusive, default rate. Many small
+  salons are not registered, so GST is **off by default**.
+- POS page with the four modes, cart, stylist per line, split payment; "Pay balance" on Billing.
+
+**Phase 3 — catalog and clients**
+- Service categories (tree, image), service photo, MRP vs price, per-service commission.
+- Products + stock movements + reorder level. Client segments, LTV, repeat rate, blacklist, CSV.
+- Appointments week view and owner "+ Book".
+
+**Phase 4 — retention**: packages (holdings, sessions), memberships (benefits applied in POS),
+offers/promo codes, loyalty points, reviews with replies.
+
+**Phase 5 — growth**: WhatsApp (templates, campaigns, inbox, bot), home service, app banners,
+reports downloads, notifications, Sanwaro subscription, Hindi UI.
+
+## 4. Open decisions for the owner
+- Multi-branch: should one owner manage several branches as one business (shared catalog and
+  clients), or stay one salon = one account with a switcher? Phase 1 uses the switcher.
+- GST on by default or off? (Plan: off; owner turns it on with a GSTIN.)
+- WhatsApp provider (Meta Cloud API direct, Gupshup, Interakt, MSG91) — needs a business account.

@@ -24,6 +24,7 @@ async function actor() {
 function refresh() {
   revalidatePath('/partner/dashboard/queue');
   revalidatePath('/staff');
+  revalidatePath('/partner/dashboard/billing');
 }
 
 const notAllowed = { ok: false as const, error: 'Only the owner or reception can do that.' };

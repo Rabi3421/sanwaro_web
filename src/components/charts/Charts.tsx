@@ -21,12 +21,15 @@ export function ColumnChart({
   caption,
   valueLabel,
   format = (n: number) => n.toLocaleString('en-IN'),
+  barClassName = 'bg-primary',
 }: {
   data: ColumnDatum[];
   height?: number;
   caption: string;
   valueLabel: string;
   format?: (n: number) => string;
+  /** Bar fill, e.g. 'bg-chart-3'. */
+  barClassName?: string;
 }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
@@ -42,7 +45,7 @@ export function ColumnChart({
           {data.map((d) => (
             <div key={d.key} className="group relative flex h-full flex-1 items-end justify-center">
               <div
-                className="w-full max-w-[28px] rounded-t-[4px] bg-primary transition-opacity group-hover:opacity-80"
+                className={`w-full max-w-[44px] rounded-t-[6px] transition-opacity group-hover:opacity-80 ${barClassName}`}
                 style={{ height: d.value > 0 ? Math.max(3, (d.value / max) * (height - 4)) : 0 }}
               />
               <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-foreground px-2.5 py-1.5 text-xs text-background shadow-lg group-hover:block">
@@ -103,6 +106,89 @@ export function BarList({ data, caption }: { data: BarDatum[]; caption: string }
                 style={{ width: `${Math.max(2, (d.value / max) * 100)}%` }}
               />
             </div>
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
+
+export interface DonutDatum {
+  label: string;
+  value: number;
+  display: string;
+}
+
+const DONUT_COLOURS = [
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+];
+
+/** Share of a whole (e.g. payment modes). Centre shows the total; legend carries the numbers. */
+export function DonutChart({
+  data,
+  caption,
+  centerLabel,
+  centerValue,
+}: {
+  data: DonutDatum[];
+  caption: string;
+  centerLabel: string;
+  centerValue: string;
+}) {
+  const total = data.reduce((a, d) => a + d.value, 0);
+  const r = 42;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  return (
+    <figure className="flex flex-col items-center gap-6 sm:flex-row">
+      <div className="relative h-44 w-44 flex-shrink-0" role="img" aria-label={caption}>
+        <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+          <circle cx="50" cy="50" r={r} fill="none" stroke="var(--muted)" strokeWidth="12" />
+          {total > 0 &&
+            data.map((d, i) => {
+              const len = (d.value / total) * c;
+              const seg = (
+                <circle
+                  key={d.label}
+                  cx="50"
+                  cy="50"
+                  r={r}
+                  fill="none"
+                  stroke={DONUT_COLOURS[i % DONUT_COLOURS.length]}
+                  strokeWidth="12"
+                  strokeDasharray={`${Math.max(0, len - (data.length > 1 ? 0.8 : 0))} ${c}`}
+                  strokeDashoffset={-offset}
+                >
+                  <title>{`${d.label}: ${d.display}`}</title>
+                </circle>
+              );
+              offset += len;
+              return seg;
+            })}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="font-display text-xl font-semibold tabular-nums text-foreground">
+            {centerValue}
+          </span>
+          <span className="text-xs text-muted-foreground">{centerLabel}</span>
+        </div>
+      </div>
+      <ul className="w-full space-y-2.5">
+        {data.map((d, i) => (
+          <li key={d.label} className="flex items-center gap-3 text-sm">
+            <span
+              className="h-3 w-3 flex-shrink-0 rounded-full"
+              style={{ background: DONUT_COLOURS[i % DONUT_COLOURS.length] }}
+            />
+            <span className="flex-1 font-semibold text-foreground">{d.label}</span>
+            <span className="tabular-nums text-foreground">{d.display}</span>
+            <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
+              {total ? Math.round((d.value / total) * 100) : 0}%
+            </span>
           </li>
         ))}
       </ul>

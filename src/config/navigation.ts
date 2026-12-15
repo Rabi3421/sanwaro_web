@@ -72,45 +72,87 @@ export const footerSections: FooterSection[] = [
 export interface PartnerNavItem extends NavLink {
   /** Heroicons outline icon name. */
   icon: string;
-}
-
-export interface PartnerNavGroup {
-  id: string;
-  label?: string;
-  items: PartnerNavItem[];
+  /** Sub-pages; the item then opens and closes instead of linking. */
+  children?: NavLink[];
 }
 
 export const partnerDashboardHome = '/partner/dashboard';
 
-export const partnerNavGroups: PartnerNavGroup[] = [
+/**
+ * Owner sidebar, top to bottom. Pages not built yet are listed so the owner sees what is
+ * coming; the layout marks them "Soon" (see PARTNER_READY_PAGES).
+ */
+export const partnerNav: PartnerNavItem[] = [
+  { label: 'Business summary', href: '/partner/dashboard', icon: 'PresentationChartLineIcon' },
+  { label: 'Walk-in queue', href: '/partner/dashboard/queue', icon: 'QueueListIcon' },
   {
-    id: 'manage',
-    items: [
-      { label: 'Overview', href: '/partner/dashboard', icon: 'Squares2X2Icon' },
-      { label: 'Walk-in queue', href: '/partner/dashboard/queue', icon: 'QueueListIcon' },
-      { label: 'Calendar', href: '/partner/dashboard/calendar', icon: 'CalendarDaysIcon' },
-      { label: 'Bookings', href: '/partner/dashboard/bookings', icon: 'ClipboardDocumentListIcon' },
-      { label: 'Services', href: '/partner/dashboard/services', icon: 'ScissorsIcon' },
-      { label: 'Staff', href: '/partner/dashboard/staff', icon: 'UserGroupIcon' },
-      { label: 'Staff pay', href: '/partner/dashboard/pay', icon: 'BanknotesIcon' },
-      { label: 'Customers', href: '/partner/dashboard/customers', icon: 'UsersIcon' },
-      { label: 'Reviews', href: '/partner/dashboard/reviews', icon: 'StarIcon' },
-      { label: 'Analytics', href: '/partner/dashboard/analytics', icon: 'ChartBarIcon' },
+    label: 'Appointments',
+    href: '/partner/dashboard/bookings',
+    icon: 'CalendarDaysIcon',
+    children: [
+      { label: 'All bookings', href: '/partner/dashboard/bookings' },
+      { label: 'Day calendar', href: '/partner/dashboard/calendar' },
+    ],
+  },
+  { label: 'POS', href: '/partner/dashboard/pos', icon: 'ShoppingBagIcon' },
+  { label: 'Billing', href: '/partner/dashboard/billing', icon: 'ReceiptPercentIcon' },
+  {
+    label: 'Catalog',
+    href: '/partner/dashboard/services',
+    icon: 'CubeIcon',
+    children: [
+      { label: 'Services', href: '/partner/dashboard/services' },
+      { label: 'Products', href: '/partner/dashboard/products' },
+      { label: 'Packages', href: '/partner/dashboard/packages' },
+      { label: 'Memberships', href: '/partner/dashboard/memberships' },
     ],
   },
   {
-    id: 'business',
-    label: 'Business',
-    items: [
-      {
-        label: 'Business Profile',
-        href: '/partner/dashboard/profile',
-        icon: 'BuildingStorefrontIcon',
-      },
+    label: 'Marketing',
+    href: '/partner/dashboard/offers',
+    icon: 'MegaphoneIcon',
+    children: [
+      { label: 'Offers', href: '/partner/dashboard/offers' },
+      { label: 'Loyalty points', href: '/partner/dashboard/loyalty' },
+      { label: 'Reviews', href: '/partner/dashboard/reviews' },
     ],
   },
   {
-    id: 'account',
-    items: [{ label: 'Settings', href: '/partner/dashboard/settings', icon: 'Cog6ToothIcon' }],
+    label: 'WhatsApp',
+    href: '/partner/dashboard/whatsapp',
+    icon: 'ChatBubbleOvalLeftEllipsisIcon',
   },
+  { label: 'Clients', href: '/partner/dashboard/customers', icon: 'UsersIcon' },
+  {
+    label: 'Team',
+    href: '/partner/dashboard/staff',
+    icon: 'UserGroupIcon',
+    children: [
+      { label: 'Staff', href: '/partner/dashboard/staff' },
+      { label: 'Staff pay', href: '/partner/dashboard/pay' },
+    ],
+  },
+  { label: 'Reports', href: '/partner/dashboard/analytics', icon: 'ChartBarIcon' },
+];
+
+/** Pinned to the bottom of the sidebar. */
+export const partnerNavFooter: PartnerNavItem[] = [
+  { label: 'Business profile', href: '/partner/dashboard/profile', icon: 'BuildingStorefrontIcon' },
+  { label: 'Settings', href: '/partner/dashboard/settings', icon: 'Cog6ToothIcon' },
+];
+
+/** Owner pages that exist today; every other link in the sidebar shows as "Soon". */
+export const PARTNER_READY_PAGES = [
+  '/partner/dashboard',
+  '/partner/dashboard/queue',
+  '/partner/dashboard/bookings',
+  '/partner/dashboard/calendar',
+  '/partner/dashboard/billing',
+  '/partner/dashboard/services',
+  '/partner/dashboard/customers',
+  '/partner/dashboard/staff',
+  '/partner/dashboard/pay',
+  '/partner/dashboard/analytics',
+  '/partner/dashboard/profile',
+  '/partner/dashboard/settings',
 ];
