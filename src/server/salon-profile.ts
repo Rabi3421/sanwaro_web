@@ -14,6 +14,8 @@ export interface SalonProfile {
   genderType: string;
   description: string;
   phone: string;
+  /** Where replies to emails sent for the salon go (e.g. team logins). */
+  email: string;
   address: string;
   city: string;
   pincode: string;
@@ -30,7 +32,7 @@ export async function getSalonProfile(salonId: string): Promise<SalonProfile | n
   const [row] = await sql<SalonProfile[]>`
     select slug, name as "salonName", category, gender_type as "genderType",
            coalesce(description, '') as description, coalesce(phone, '') as phone,
-           address, city, coalesce(pincode, '') as pincode,
+           coalesce(email, '') as email, address, city, coalesce(pincode, '') as pincode,
            ST_Y(location::geometry) as lat, ST_X(location::geometry) as lng,
            to_char(opens_at, 'HH24:MI') as "opensAt", to_char(closes_at, 'HH24:MI') as "closesAt",
            weekly_off::int[] as "weeklyOff", photos, coalesce(upi_id, '') as "upiId"
@@ -47,6 +49,14 @@ export const profileInput = salonStep.and(
   z.object({
     description: z.string().trim().max(500, 'Keep it under 500 characters'),
     phone: z.string().trim().min(1, 'Enter a number customers can call'),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(200)
+      .optional()
+      .transform((v) => v || '')
+      .refine((v) => v === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), 'Enter a valid email'),
     upiId: paymentsStep.shape.upiId,
     photos: z.array(fileRef).max(12, 'Up to 12 photos'),
   })
@@ -87,7 +97,7 @@ export async function updateSalonProfile(
 
   await sql`
     update salons set name = ${d.salonName}, category = ${d.category}, gender_type = ${d.genderType},
-      description = ${d.description || null}, phone = ${phone}, address = ${d.address}, city = ${d.city},
+      description = ${d.description || null}, phone = ${phone}, email = ${d.email || null}, address = ${d.address}, city = ${d.city},
       pincode = ${d.pincode},
       location = ST_SetSRID(ST_MakePoint(${d.lng}::float8, ${d.lat}::float8), 4326)::geography,
       opens_at = ${d.opensAt}::time, closes_at = ${d.closesAt}::time, weekly_off = ${d.weeklyOff}::smallint[],

@@ -1,10 +1,12 @@
 import 'server-only';
 import { z } from 'zod';
 import { sql } from './db';
-import { hashPassword, randomDigits } from './crypto';
+import { hashPassword, hashToken, randomDigits, randomToken } from './crypto';
 import { normalizeIndianPhone } from './phone';
-import { appUrl, sendSms } from './notify';
+import { appUrl, trySms } from './notify';
 import { audit } from './audit';
+import { ACTIVATION_HOURS, mailStaffInvite } from './onboarding-mail';
+import { isEmail } from '@/lib/staff';
 
 export type StaffRole = 'RECEPTION' | 'STAFF';
 import type { PayType } from '@/lib/pay';
@@ -14,6 +16,12 @@ export interface StaffMember {
   name: string;
   phone: string;
   role: StaffRole;
+  jobTitle: string;
+  email: string | null;
+  servesCustomers: boolean;
+  /** Has set a password (activated an emailed login). */
+  hasPassword: boolean;
+  invitedAt: Date | null;
   commissionPct: number;
   payType: PayType;
   monthlySalary: number;
@@ -28,7 +36,17 @@ export interface StaffMember {
 const staffFields = z.object({
   name: z.string().trim().min(2, 'Enter their name').max(60),
   phone: z.string().trim().min(1, 'Enter their mobile number'),
-  role: z.enum(['RECEPTION', 'STAFF'], { message: 'Pick a role' }),
+  role: z.enum(['RECEPTION', 'STAFF'], { message: 'Pick what they can open' }),
+  jobTitle: z.string().trim().min(2, 'Enter their job title').max(40, 'Keep the title short'),
+  servesCustomers: z.boolean().default(true),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(200)
+    .optional()
+    .transform((v) => v || '')
+    .refine((v) => v === '' || isEmail(v), 'Enter a valid email, or leave it empty'),
   payType: z.enum(['COMMISSION', 'SALARY', 'SALARY_PLUS_COMMISSION'], {
     message: 'Pick how they are paid',
   }),
@@ -66,7 +84,15 @@ function checkPay<T extends PayFields>(d: T, ctx: z.RefinementCtx): T {
 
 export const staffInput = staffFields.transform(checkPay);
 export const staffUpdate = staffFields
-  .pick({ name: true, role: true, payType: true, commissionPct: true, monthlySalary: true })
+  .pick({
+    name: true,
+    role: true,
+    jobTitle: true,
+    servesCustomers: true,
+    payType: true,
+    commissionPct: true,
+    monthlySalary: true,
+  })
   .transform(checkPay);
 
 export type StaffResult<T = object> =
@@ -81,7 +107,10 @@ export interface BackupLogin {
 export async function listStaff(salonId: string): Promise<StaffMember[]> {
   return sql<StaffMember[]>`
     select m.user_id as "userId", coalesce(m.display_name, u.name, 'Staff') as name, u.phone,
-           m.role, m.commission_pct::float8 as "commissionPct",
+           m.role, coalesce(m.job_title, case m.role when 'RECEPTION' then 'Receptionist' else 'Stylist' end) as "jobTitle",
+           u.email, m.serves_customers as "servesCustomers", (u.password_hash is not null) as "hasPassword",
+           m.invited_at as "invitedAt",
+           m.commission_pct::float8 as "commissionPct",
            m.pay_type as "payType", m.monthly_salary as "monthlySalary", m.staff_code as "staffCode",
            (m.pin_hash is not null) as "hasPin", m.active, m.removed_at as "removedAt",
            u.last_login_at as "lastLoginAt", m.created_at as "addedAt"
@@ -133,7 +162,9 @@ export async function addStaff(
   salonId: string,
   actorId: string,
   input: unknown
-): Promise<StaffResult<{ backup: BackupLogin; name: string; phone: string }>> {
+): Promise<
+  StaffResult<{ backup: BackupLogin; name: string; phone: string; invite: InviteResult }>
+> {
   const parsed = staffInput.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error) };
   const d = parsed.data;
@@ -162,16 +193,16 @@ export async function addStaff(
     // Re-hiring someone keeps their old history and staff ID.
     await sql`
       update salon_members set role = ${d.role}, display_name = ${d.name}, commission_pct = ${d.commissionPct},
-        pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int,
-        serves_customers = ${d.role === 'STAFF'},
+        pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int, job_title = ${d.jobTitle},
+        serves_customers = ${d.servesCustomers},
         active = true, removed_at = null, updated_at = now()
       where salon_id = ${salonId} and user_id = ${user.id}`;
   } else {
     await sql`
       insert into salon_members (salon_id, user_id, role, display_name, commission_pct, pay_type,
-                                 monthly_salary, serves_customers)
+                                 monthly_salary, serves_customers, job_title)
       values (${salonId}, ${user.id}, ${d.role}, ${d.name}, ${d.commissionPct}, ${d.payType},
-              ${d.monthlySalary}::int, ${d.role === 'STAFF'})`;
+              ${d.monthlySalary}::int, ${d.servesCustomers}, ${d.jobTitle})`;
   }
   await recordSalary(salonId, user.id, d.monthlySalary, actorId);
   const backup = await issueBackupLogin(salonId, user.id);
@@ -190,11 +221,12 @@ export async function addStaff(
     },
   });
   const [salon] = await sql<{ name: string }[]>`select name from salons where id = ${salonId}`;
-  await sendSms(
+  await trySms(
     phone,
-    `${salon.name} added you on Sanwaro. Sign in with this mobile number at ${appUrl('/login')}`
+    `${salon.name} added you on Sanwaro as ${d.jobTitle}. Sign in with this mobile number at ${appUrl('/login')}`
   );
-  return { ok: true, backup, name: d.name, phone };
+  const invite = await inviteStaff(salonId, actorId, user.id, d.email || undefined);
+  return { ok: true, backup, name: d.name, phone, invite };
 }
 
 export async function updateStaff(
@@ -208,8 +240,8 @@ export async function updateStaff(
   const d = parsed.data;
   const rows = await sql`
     update salon_members set display_name = ${d.name}, role = ${d.role}, commission_pct = ${d.commissionPct},
-      pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int,
-      serves_customers = ${d.role === 'STAFF'}, updated_at = now()
+      pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int, job_title = ${d.jobTitle},
+      serves_customers = ${d.servesCustomers}, updated_at = now()
     where salon_id = ${salonId} and user_id = ${userId} and role <> 'OWNER' and removed_at is null
     returning user_id`;
   if (!rows.length) return { ok: false, error: 'This staff member was not found.' };
@@ -255,8 +287,117 @@ export async function removeStaff(
     where salon_id = ${salonId} and user_id = ${userId} and role <> 'OWNER' and removed_at is null
     returning user_id`;
   if (!rows.length) return { ok: false, error: 'This staff member was not found.' };
+  // An emailed login they never used stops working.
+  await sql`update auth_tokens set used_at = now()
+            where user_id = ${userId} and purpose = 'ACTIVATE' and used_at is null`;
   await audit({ actorId, action: 'staff.removed', targetType: 'user', targetId: userId, salonId });
   return { ok: true };
+}
+
+export type InviteResult =
+  | { status: 'SENT'; to: string; activation: boolean }
+  | { status: 'NO_EMAIL' }
+  | { status: 'BLOCKED'; message: string }
+  | { status: 'FAILED'; to: string; message: string };
+
+/**
+ * Emails a team member their login for this salon: a one-time link to set a password, or a
+ * sign-in link if they already have one. An owner may attach an email only to an account
+ * that has never been used (no password, never signed in, no other salon); anyone else keeps
+ * their own email, which they change themselves, so an owner can't take over an account.
+ */
+export async function inviteStaff(
+  salonId: string,
+  actorId: string,
+  userId: string,
+  rawEmail?: string,
+  resent = false
+): Promise<InviteResult> {
+  const email = (rawEmail ?? '').trim().toLowerCase();
+  if (email && !isEmail(email))
+    return { status: 'BLOCKED', message: 'That email doesn’t look right.' };
+
+  const [m] = await sql<
+    {
+      email: string | null;
+      has_password: boolean;
+      signed_in: boolean;
+      other_salons: number;
+      name: string;
+      job_title: string | null;
+      role: string;
+      staff_code: string | null;
+      salon: string;
+      reply_to: string | null;
+    }[]
+  >`
+    select u.email, u.password_hash is not null as has_password, u.last_login_at is not null as signed_in,
+      (select count(*)::int from salon_members o where o.user_id = u.id and o.salon_id <> m.salon_id
+         and o.removed_at is null) as other_salons,
+      coalesce(m.display_name, u.name, 'there') as name, m.job_title, m.role, m.staff_code,
+      s.name as salon,
+      coalesce(s.email, (select ou.email from salon_members om join users ou on ou.id = om.user_id
+                         where om.salon_id = s.id and om.role = 'OWNER' and om.removed_at is null
+                         order by om.created_at limit 1)) as reply_to
+    from salon_members m join users u on u.id = m.user_id join salons s on s.id = m.salon_id
+    where m.salon_id = ${salonId} and m.user_id = ${userId} and m.role <> 'OWNER' and m.removed_at is null`;
+  if (!m) return { status: 'BLOCKED', message: 'This team member was not found.' };
+
+  let to = m.email;
+  if (email && email !== (m.email ?? '')) {
+    const fresh = !m.has_password && !m.signed_in && m.other_salons === 0;
+    if (!fresh)
+      return {
+        status: 'BLOCKED',
+        message: m.email
+          ? `They already have their own Sanwaro login (${m.email}). They can change their email themselves in Profile.`
+          : 'They already use Sanwaro with this mobile number. They can add their email themselves in Profile.',
+      };
+    const [clash] =
+      await sql`select 1 from users where lower(email) = ${email} and id <> ${userId}`;
+    if (clash)
+      return { status: 'BLOCKED', message: `${email} already belongs to another Sanwaro account.` };
+    await sql`update users set email = ${email}, email_verified_at = null, updated_at = now() where id = ${userId}`;
+    to = email;
+  }
+  if (!to) return { status: 'NO_EMAIL' };
+
+  let token: string | null = null;
+  if (!m.has_password) {
+    token = randomToken();
+    await sql.begin(async (tx) => {
+      await tx`update auth_tokens set used_at = now()
+               where user_id = ${userId} and purpose = 'ACTIVATE' and used_at is null`;
+      await tx`insert into auth_tokens (user_id, purpose, token_hash, expires_at)
+               values (${userId}, 'ACTIVATE', ${hashToken(token!)},
+                       now() + make_interval(hours => ${ACTIVATION_HOURS}::int))`;
+    });
+  }
+  const res = await mailStaffInvite({
+    salonId,
+    salonName: m.salon,
+    replyTo: m.reply_to,
+    userId,
+    email: to,
+    name: m.name,
+    jobTitle: m.job_title ?? (m.role === 'RECEPTION' ? 'Receptionist' : 'Stylist'),
+    staffCode: m.staff_code,
+    token,
+    resent,
+    by: actorId,
+  });
+  await sql`update salon_members set invited_at = now() where salon_id = ${salonId} and user_id = ${userId}`;
+  await audit({
+    actorId,
+    action: resent ? 'staff.invite_resent' : 'staff.invited',
+    targetType: 'user',
+    targetId: userId,
+    salonId,
+    meta: { email: to, activation: !!token, sent: res.ok },
+  });
+  return res.ok
+    ? { status: 'SENT', to, activation: !!token }
+    : { status: 'FAILED', to, message: res.error };
 }
 
 /** The salary applies from the current month on; earlier months keep what was set then. */

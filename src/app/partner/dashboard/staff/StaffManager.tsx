@@ -10,11 +10,19 @@ import EmptyState from '@/components/ui/EmptyState';
 import Icon from '@/components/ui/AppIcon';
 import Modal from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Field';
+import Toggle from '@/components/ui/Toggle';
+import { ACCESS, JOB_TITLES, OTHER_TITLE } from '@/lib/staff';
 import { cn } from '@/lib/cn';
 import { timeAgo } from '@/lib/datetime';
 import { PAY_TYPES, payLabel, type PayType } from '@/lib/pay';
 import type { StaffColorIndex } from '@/types/partner';
-import { addStaffAction, removeStaffAction, resetPinAction, updateStaffAction } from './actions';
+import {
+  addStaffAction,
+  removeStaffAction,
+  resetPinAction,
+  sendInviteAction,
+  updateStaffAction,
+} from './actions';
 
 type Role = 'RECEPTION' | 'STAFF';
 
@@ -23,6 +31,11 @@ export interface StaffRow {
   name: string;
   phone: string;
   role: Role;
+  jobTitle: string;
+  email: string | null;
+  servesCustomers: boolean;
+  hasPassword: boolean;
+  invitedAt: string | null;
   commissionPct: number;
   payType: PayType;
   monthlySalary: number;
@@ -38,24 +51,32 @@ interface Credentials {
   staffCode: string;
   pin: string;
   isNew: boolean;
+  /** What happened with the login email. */
+  invite?: string;
+}
+
+type InviteOutcome =
+  | { status: 'SENT'; to: string; activation: boolean }
+  | { status: 'NO_EMAIL' }
+  | { status: 'BLOCKED'; message: string }
+  | { status: 'FAILED'; to: string; message: string };
+
+function inviteText(r: InviteOutcome): string {
+  if (r.status === 'SENT')
+    return r.activation
+      ? `We emailed ${r.to} a link to set their password.`
+      : `We emailed ${r.to} to say they’re on your team (they already have a password).`;
+  if (r.status === 'NO_EMAIL') return 'No email added, so no login email was sent.';
+  if (r.status === 'BLOCKED') return r.message;
+  return `The email to ${r.to} didn’t go out: ${r.message}`;
 }
 
 const ROLES: { value: Role; label: string; text: string; icon: string }[] = [
-  {
-    value: 'STAFF',
-    label: 'Stylist',
-    text: 'Sees their own customers, customer history and their earnings.',
-    icon: 'ScissorsIcon',
-  },
-  {
-    value: 'RECEPTION',
-    label: 'Reception',
-    text: 'Handles bookings, walk-ins, the queue and billing.',
-    icon: 'ComputerDesktopIcon',
-  },
+  { value: 'STAFF', ...ACCESS.STAFF, icon: 'ScissorsIcon' },
+  { value: 'RECEPTION', ...ACCESS.RECEPTION, icon: 'ComputerDesktopIcon' },
 ];
 
-const roleLabel = (r: Role) => (r === 'STAFF' ? 'Stylist' : 'Reception');
+const roleLabel = (r: Role) => ACCESS[r].label;
 
 export default function StaffManager({
   salonName,
@@ -67,6 +88,7 @@ export default function StaffManager({
   const [editing, setEditing] = useState<StaffRow | 'new' | null>(null);
   const [removing, setRemoving] = useState<StaffRow | null>(null);
   const [creds, setCreds] = useState<Credentials | null>(null);
+  const [inviting, setInviting] = useState<StaffRow | null>(null);
   const [showPast, setShowPast] = useState(false);
   const [pending, start] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
@@ -87,20 +109,21 @@ export default function StaffManager({
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-semibold text-foreground">Staff</h1>
+          <h1 className="font-display text-3xl font-semibold text-foreground">Team</h1>
           <p className="mt-1 text-muted-foreground">
-            Give everyone at {salonName} their own login. They sign in with their own mobile number.
+            Add everyone at {salonName}: barbers, stylists, beauticians, reception, helpers. Each
+            gets their own login by email and their own staff dashboard.
           </p>
         </div>
         <Button icon="UserPlusIcon" onClick={() => setEditing('new')}>
-          Add staff
+          Add team member
         </Button>
       </div>
 
       {notice && (
         <p
-          role="alert"
-          className="mt-6 rounded-xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger-foreground"
+          role="status"
+          className="mt-6 rounded-xl bg-muted px-4 py-3 text-sm font-medium text-foreground"
         >
           {notice}
         </p>
@@ -127,14 +150,25 @@ export default function StaffManager({
                 <div className="flex min-w-[220px] flex-1 items-center gap-3">
                   <Avatar name={s.name} size="md" colorIndex={((i % 6) + 1) as StaffColorIndex} />
                   <div className="min-w-0">
-                    <p className="truncate font-bold text-foreground">{s.name}</p>
-                    <p className="text-sm text-muted-foreground">{s.phone}</p>
+                    <p className="truncate font-bold text-foreground">
+                      {s.name}{' '}
+                      <span className="font-normal text-muted-foreground">· {s.jobTitle}</span>
+                    </p>
+                    <p className="truncate text-sm text-muted-foreground">
+                      {s.phone}
+                      {s.email ? ` · ${s.email}` : ''}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                  <Badge tone={s.role === 'STAFF' ? 'primary' : 'neutral'}>
-                    {roleLabel(s.role)}
-                  </Badge>
+                  <span className="flex w-40 flex-col gap-1">
+                    <Badge tone={s.role === 'STAFF' ? 'primary' : 'neutral'}>
+                      {roleLabel(s.role)}
+                    </Badge>
+                    {!s.servesCustomers && (
+                      <span className="text-xs text-muted-foreground">Doesn’t take customers</span>
+                    )}
+                  </span>
                   <span className="w-44 font-semibold text-foreground">{payLabel(s)}</span>
                   <span
                     className="w-24 font-mono text-xs text-muted-foreground"
@@ -142,8 +176,12 @@ export default function StaffManager({
                   >
                     {s.staffCode ?? '—'}
                   </span>
-                  <span className="w-32 text-muted-foreground">
-                    {s.lastLoginAt ? `Active ${timeAgo(s.lastLoginAt)}` : 'Not signed in yet'}
+                  <span className="w-40 text-muted-foreground">
+                    {s.lastLoginAt
+                      ? `Active ${timeAgo(s.lastLoginAt)}`
+                      : s.invitedAt
+                        ? `Invited ${timeAgo(s.invitedAt)}, not signed in`
+                        : 'Not signed in yet'}
                   </span>
                 </div>
                 <div className="flex gap-1">
@@ -151,6 +189,11 @@ export default function StaffManager({
                     label={`Edit ${s.name}`}
                     icon="PencilSquareIcon"
                     onClick={() => setEditing(s)}
+                  />
+                  <IconButton
+                    label={`Send login email to ${s.name}`}
+                    icon="EnvelopeIcon"
+                    onClick={() => setInviting(s)}
                   />
                   <IconButton
                     label={`New PIN for ${s.name}`}
@@ -231,6 +274,17 @@ export default function StaffManager({
         }}
       />
 
+      <InviteDialog
+        key={inviting?.userId ?? 'closed'}
+        member={inviting}
+        onClose={() => setInviting(null)}
+        onDone={(text) => {
+          setInviting(null);
+          setNotice(text);
+          router.refresh();
+        }}
+      />
+
       <RemoveDialog
         member={removing}
         onClose={() => setRemoving(null)}
@@ -296,6 +350,21 @@ function StaffForm({
   const [name, setName] = useState(member?.name ?? '');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>(member?.role ?? 'STAFF');
+  const presetTitle = JOB_TITLES.find((t) => t.title === member?.jobTitle);
+  const [titleChoice, setTitleChoice] = useState<string>(
+    member ? (presetTitle ? presetTitle.title : OTHER_TITLE) : 'Barber'
+  );
+  const [customTitle, setCustomTitle] = useState(member && !presetTitle ? member.jobTitle : '');
+  const [serves, setServes] = useState(member?.servesCustomers ?? true);
+  const [email, setEmail] = useState('');
+  const pickTitle = (t: string) => {
+    setTitleChoice(t);
+    const p = JOB_TITLES.find((x) => x.title === t);
+    if (!p) return;
+    setRole(p.access);
+    setServes(p.serves);
+    if (isNew) setPayType(p.access === 'RECEPTION' || !p.serves ? 'SALARY' : 'COMMISSION');
+  };
   const [payType, setPayType] = useState<PayType>(member?.payType ?? 'COMMISSION');
   const [commission, setCommission] = useState(
     member && member.commissionPct > 0 ? String(member.commissionPct) : '30'
@@ -324,13 +393,15 @@ function StaffForm({
       const values = {
         name,
         role,
+        jobTitle: titleChoice === OTHER_TITLE ? customTitle : titleChoice,
+        servesCustomers: serves,
         payType,
         commissionPct:
           payType === 'SALARY' ? 0 : commission.trim() === '' ? NaN : Number(commission),
         monthlySalary: payType === 'COMMISSION' ? 0 : salary.trim() === '' ? NaN : Number(salary),
       };
       if (isNew) {
-        const res = await addStaffAction({ ...values, phone });
+        const res = await addStaffAction({ ...values, phone, email });
         if (!res.ok) {
           setErrors(res.fieldErrors ?? {});
           return setError(res.error ?? null);
@@ -340,6 +411,7 @@ function StaffForm({
           phone: res.phone.replace(/^\+91/, '+91 '),
           ...res.backup,
           isNew: true,
+          invite: inviteText(res.invite),
         });
       } else {
         const res = await updateStaffAction(member.userId, values);
@@ -355,9 +427,11 @@ function StaffForm({
     <Modal
       open={open}
       onClose={onClose}
-      title={isNew ? 'Add staff' : `Edit ${member.name}`}
+      title={isNew ? 'Add team member' : `Edit ${member.name}`}
       description={
-        isNew ? 'They’ll get an SMS and can sign in with their own mobile number.' : undefined
+        isNew
+          ? 'They get their login by email (and SMS), and open their own staff dashboard.'
+          : undefined
       }
       footer={
         <div className="flex justify-end gap-2">
@@ -365,7 +439,7 @@ function StaffForm({
             Cancel
           </Button>
           <Button onClick={submit} disabled={pending}>
-            {pending ? 'Saving…' : isNew ? 'Add staff' : 'Save'}
+            {pending ? 'Saving…' : isNew ? 'Add & send login' : 'Save'}
           </Button>
         </div>
       }
@@ -403,8 +477,55 @@ function StaffForm({
             change it from their own settings)
           </p>
         )}
+        {isNew && (
+          <Input
+            label="Email"
+            type="email"
+            autoComplete="off"
+            placeholder="name@gmail.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={errors.email}
+            hint="Their login ID. We email them a link to set their password."
+          />
+        )}
         <fieldset>
-          <legend className="text-sm font-semibold text-foreground">Role</legend>
+          <legend className="text-sm font-semibold text-foreground">Job title</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {[...JOB_TITLES.map((t) => t.title), OTHER_TITLE].map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={titleChoice === t}
+                onClick={() => pickTitle(t)}
+                className={cn(
+                  'rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors',
+                  titleChoice === t
+                    ? 'border-primary bg-primary-soft text-primary-dark'
+                    : 'border-border text-foreground hover:border-primary'
+                )}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          {titleChoice === OTHER_TITLE && (
+            <Input
+              label="Their title"
+              containerClassName="mt-3"
+              placeholder="e.g. Hair colour expert"
+              value={customTitle}
+              maxLength={40}
+              onChange={(e) => setCustomTitle(e.target.value)}
+              error={errors.jobTitle}
+            />
+          )}
+          {titleChoice !== OTHER_TITLE && errors.jobTitle && (
+            <p className="mt-1 text-xs font-medium text-danger-foreground">{errors.jobTitle}</p>
+          )}
+        </fieldset>
+        <fieldset>
+          <legend className="text-sm font-semibold text-foreground">What they can open</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {ROLES.map((r) => (
               <button
@@ -428,6 +549,12 @@ function StaffForm({
             ))}
           </div>
         </fieldset>
+        <Toggle
+          checked={serves}
+          onChange={setServes}
+          label="Takes customers"
+          description="Shows on the queue and can be booked online. Turn off for reception or helpers who don’t serve."
+        />
         <fieldset>
           <legend className="text-sm font-semibold text-foreground">How are they paid?</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
@@ -565,7 +692,7 @@ function CredentialsDialog({
       open
       onClose={onClose}
       title={creds.isNew ? `${creds.name} is on your team` : `New PIN for ${creds.name}`}
-      description="Main login: their mobile number + SMS code. If SMS doesn’t arrive, they can use this backup login."
+      description="They sign in with their email and password, or their mobile number and an SMS code. This Staff ID and PIN is a backup login."
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -598,10 +725,81 @@ function CredentialsDialog({
           </p>
         </div>
       </div>
+      {creds.invite && (
+        <p className="mt-4 flex gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-foreground">
+          <Icon name="EnvelopeIcon" size={18} className="flex-shrink-0 text-primary" />
+          {creds.invite}
+        </p>
+      )}
       <p className="mt-4 flex gap-2 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning-foreground">
         <Icon name="ExclamationTriangleIcon" size={18} className="flex-shrink-0" />
         This PIN is shown only once. If it’s lost, tap the key icon to make a new one.
       </p>
+    </Modal>
+  );
+}
+
+/* ---------- login email ---------- */
+
+function InviteDialog({
+  member,
+  onClose,
+  onDone,
+}: {
+  member: StaffRow | null;
+  onClose: () => void;
+  onDone: (text: string) => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  if (!member) return null;
+  const value = email || member.email || '';
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title={`Send ${member.name} their login`}
+      description={
+        member.hasPassword
+          ? 'They already set a password, so they get a sign-in link.'
+          : 'They get a new link to set their password. Older links stop working.'
+      }
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            icon="EnvelopeIcon"
+            disabled={pending || !value}
+            onClick={() =>
+              start(async () => {
+                setError(null);
+                const res = await sendInviteAction(member.userId, value);
+                if (res.status === 'SENT') return onDone(inviteText(res));
+                setError(inviteText(res));
+              })
+            }
+          >
+            {pending ? 'Sending…' : 'Send email'}
+          </Button>
+        </div>
+      }
+    >
+      <Input
+        label="Email"
+        type="email"
+        value={value}
+        onChange={(e) => setEmail(e.target.value)}
+        hint={member.email ? 'Their login ID.' : 'This becomes their login ID.'}
+      />
+      {error && (
+        <p role="alert" className="mt-3 text-sm font-medium text-danger-foreground">
+          {error}
+        </p>
+      )}
     </Modal>
   );
 }

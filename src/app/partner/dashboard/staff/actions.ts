@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMembership } from '@/server/auth/roles';
-import { addStaff, removeStaff, resetPin, updateStaff } from '@/server/staff';
+import { addStaff, inviteStaff, removeStaff, resetPin, updateStaff } from '@/server/staff';
 
 // The salon always comes from the signed-in owner's membership, never from the browser.
 async function owner() {
@@ -34,6 +34,16 @@ export async function resetPinAction(userId: string) {
 export async function removeStaffAction(userId: string) {
   const { salonId, actorId } = await owner();
   const res = await removeStaff(salonId, actorId, userId);
+  revalidatePath('/partner/dashboard/staff');
+  return res;
+}
+
+/** Email the login again, optionally to a new address (only for an unused account). */
+export async function sendInviteAction(userId: string, email: string) {
+  const { salonId, actorId } = await owner();
+  if (!/^[0-9a-f-]{36}$/i.test(userId))
+    return { status: 'BLOCKED' as const, message: 'Not found.' };
+  const res = await inviteStaff(salonId, actorId, userId, String(email ?? ''), true);
   revalidatePath('/partner/dashboard/staff');
   return res;
 }

@@ -10,12 +10,22 @@ export const metadata: Metadata = { title: 'Activate your account' };
 export default async function ActivatePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const [row] = await sql<
-    { name: string | null; email: string | null; phone: string; salon: string | null }[]
+    {
+      name: string | null;
+      email: string | null;
+      phone: string;
+      salon: string | null;
+      role: string | null;
+      title: string | null;
+    }[]
   >`
-    select u.name, u.email, u.phone,
-      (select s.name from salon_members m join salons s on s.id = m.salon_id
-        where m.user_id = u.id and m.role = 'OWNER' order by m.created_at limit 1) as salon
+    select u.name, u.email, u.phone, mm.salon, mm.role, mm.title
     from auth_tokens t join users u on u.id = t.user_id
+    left join lateral (
+      select s.name as salon, m.role::text as role, m.job_title as title
+      from salon_members m join salons s on s.id = m.salon_id
+      where m.user_id = u.id and m.removed_at is null
+      order by (m.role = 'OWNER') desc, m.created_at desc limit 1) mm on true
     where t.token_hash = ${hashToken(token)} and t.purpose = 'ACTIVATE'
       and t.used_at is null and t.expires_at > now() and u.status = 'ACTIVE'`;
 
@@ -47,14 +57,24 @@ export default async function ActivatePage({ params }: { params: Promise<{ token
     );
   }
 
+  const isOwner = row.role === 'OWNER';
   return (
     <>
-      <p className="text-sm font-semibold uppercase tracking-wider text-primary">Approved</p>
+      <p className="text-sm font-semibold uppercase tracking-wider text-primary">
+        {isOwner ? 'Approved' : 'Welcome to the team'}
+      </p>
       <h1 className="mt-2 font-display text-3xl font-semibold text-foreground">
-        {row.salon ? `${row.salon} is live on Sanwaro` : 'Activate your account'}
+        {!row.salon
+          ? 'Activate your account'
+          : isOwner
+            ? `${row.salon} is live on Sanwaro`
+            : `Join ${row.salon}`}
       </h1>
       <p className="mt-2 text-[15px] text-muted-foreground">
-        Hi {row.name ?? 'there'}, set a password to open your salon dashboard.
+        Hi {row.name ?? 'there'},{' '}
+        {isOwner
+          ? 'set a password to open your salon dashboard.'
+          : `set a password to open your staff dashboard${row.title ? ` as ${row.title}` : ''}.`}
       </p>
       <dl className="mt-6 grid grid-cols-[auto,1fr] gap-x-6 gap-y-2 rounded-2xl bg-muted px-5 py-4 text-sm">
         <dt className="text-muted-foreground">Login ID</dt>

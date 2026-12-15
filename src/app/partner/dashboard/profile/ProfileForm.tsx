@@ -104,6 +104,16 @@ export default function ProfileForm({ initial }: { initial: SalonProfile }) {
               containerClassName="max-w-xs"
               required
             />
+            <Input
+              label="Salon email"
+              type="email"
+              value={v.email}
+              onChange={(e) => set('email', e.target.value.trim())}
+              error={errors.email}
+              placeholder="hello@yoursalon.com"
+              hint="Emails we send for your salon (like your team’s logins) show your salon’s name, and replies come here. Leave empty to use your own email."
+              containerClassName="max-w-sm"
+            />
           </div>
         </Card>
 

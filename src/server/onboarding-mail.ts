@@ -247,3 +247,62 @@ export async function mailTest(to: string, by: string) {
   });
   return sendEmail({ to, subject: 'Sanwaro test email', text, html, kind: 'TEST', createdBy: by });
 }
+
+/**
+ * A new team member's login, sent for the salon ("<Salon> via Sanwaro", replies to the salon).
+ * With a one-time link to set a password, or, if they already have one, a sign-in link.
+ */
+export async function mailStaffInvite(m: {
+  salonId: string;
+  salonName: string;
+  replyTo: string | null;
+  userId: string;
+  email: string;
+  name: string;
+  jobTitle: string;
+  staffCode: string | null;
+  token: string | null;
+  resent?: boolean;
+  by: string;
+}) {
+  const link = m.token ? appUrl(`/activate/${m.token}`) : appUrl('/login');
+  const { html, text } = renderEmail({
+    preheader: m.token
+      ? `Set your password to open your ${m.salonName} staff dashboard.`
+      : `You’re on the ${m.salonName} team on Sanwaro.`,
+    heading: m.resent ? `Your ${m.salonName} login` : `Welcome to ${m.salonName}`,
+    greeting: `Hi ${first(m.name)},`,
+    paragraphs: [
+      `${m.salonName} has added you to their team on Sanwaro as ${m.jobTitle}.`,
+      'From your staff dashboard you can see your customers for the day, your bookings, client notes and your earnings.',
+    ],
+    details: [
+      ['Login ID', m.email],
+      ...(m.staffCode ? ([['Staff ID', m.staffCode]] as [string, string][]) : []),
+    ],
+    button: { label: m.token ? 'Set password & open dashboard' : 'Sign in', url: link },
+    after: [
+      ...(m.token
+        ? [
+            `This link works once and expires in ${ACTIVATION_HOURS} hours. If it expires, use “Forgot password” on the sign-in page, or ask ${m.salonName} to send it again.`,
+          ]
+        : []),
+      'You can also sign in with your mobile number and a one-time code. Your Staff ID and PIN (from the salon) work too.',
+      `Questions? Just reply to this email to reach ${m.salonName}.`,
+    ],
+  });
+  return sendEmail({
+    to: m.email,
+    subject: m.resent
+      ? `Your ${m.salonName} login`
+      : `You’re on the ${m.salonName} team — your login`,
+    text,
+    html,
+    kind: m.resent ? 'STAFF_INVITE_RESENT' : 'STAFF_INVITE',
+    userId: m.userId,
+    createdBy: m.by,
+    secrets: m.token ? [m.token] : [],
+    fromName: `${m.salonName} via Sanwaro`,
+    replyTo: m.replyTo,
+  });
+}

@@ -51,6 +51,10 @@ export interface Email {
   createdBy?: string | null;
   /** One-time links in the message; hidden in the copy kept in production. */
   secrets?: string[];
+  /** Sender name shown instead of EMAIL_FROM's, e.g. "Raju Hair Studio via Sanwaro". */
+  fromName?: string;
+  /** Where replies go, e.g. the salon's own email. */
+  replyTo?: string | null;
 }
 
 export type EmailResult = { ok: true; status: 'SENT' | 'LOGGED' } | { ok: false; error: string };
@@ -73,9 +77,9 @@ async function deliver(e: Email, html: string | undefined) {
   const p = emailProvider();
   const id = await smtpSend(
     {
-      from: parseAddress(p.from!),
+      from: { ...parseAddress(p.from!), ...(e.fromName ? { name: e.fromName } : {}) },
       to: e.to,
-      replyTo: process.env.EMAIL_REPLY_TO?.trim() || undefined,
+      replyTo: e.replyTo?.trim() || process.env.EMAIL_REPLY_TO?.trim() || undefined,
       subject: e.subject,
       text: e.text,
       html,

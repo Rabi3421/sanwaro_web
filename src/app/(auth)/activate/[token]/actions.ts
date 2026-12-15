@@ -35,16 +35,22 @@ export async function activateAccount(token: string, password: string, confirm: 
   await createSession(row.user_id, 'password');
   const [owner] = await sql<{ salon_id: string }[]>`
     select salon_id from salon_members where user_id = ${row.user_id} and role = 'OWNER' and active order by created_at limit 1`;
+  const [staff] = owner
+    ? []
+    : await sql<{ salon_id: string }[]>`
+        select salon_id from salon_members where user_id = ${row.user_id} and role <> 'OWNER' and active
+          and removed_at is null order by created_at desc limit 1`;
   if (owner) await setActiveSalon(owner.salon_id);
+  else if (staff) await setActiveSalon(staff.salon_id);
   const { ip } = await clientInfo();
   await audit({
     actorId: row.user_id,
     action: 'auth.activated',
     targetType: 'user',
     targetId: row.user_id,
-    salonId: owner?.salon_id,
+    salonId: owner?.salon_id ?? staff?.salon_id,
     ip,
   });
   // Admins and others land wherever their role points (the login page forwards signed-in users).
-  redirect(owner ? '/partner/dashboard?welcome=1' : '/login');
+  redirect(owner ? '/partner/dashboard?welcome=1' : staff ? '/staff?welcome=1' : '/login');
 }
