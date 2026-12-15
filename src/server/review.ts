@@ -5,6 +5,7 @@ import { appUrl, sendEmail, sendSms } from './notify';
 import { audit } from './audit';
 import type { SessionUser } from './auth/session';
 import { getApplication } from './applications';
+import { ensureCategory } from './menu';
 
 const ACTIVATION_HOURS = 48;
 
@@ -166,8 +167,9 @@ export async function approveApplication(
         returning id`;
 
       for (const s of app.services) {
-        await tx`insert into services (salon_id, name, category, price, duration_min)
-                 values (${salon.id}, ${s.name}, ${s.category}, ${s.price}::int, ${s.durationMin}::int)`;
+        const categoryId = await ensureCategory(tx, salon.id, s.category);
+        await tx`insert into services (salon_id, name, category, category_id, price, duration_min)
+                 values (${salon.id}, ${s.name}, ${s.category}, ${categoryId}, ${s.price}::int, ${s.durationMin}::int)`;
       }
 
       const [user] = await tx<{ password_hash: string | null }[]>`

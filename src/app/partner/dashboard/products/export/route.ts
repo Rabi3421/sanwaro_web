@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return `"${s.replace(/"/g, '""')}"`;
   };
-  const useLabel = (u: string) => PRODUCT_USES.find((x) => x.value === u)?.label ?? u;
+  const productUseLabel = (u: string) => PRODUCT_USES.find((x) => x.value === u)?.label ?? u;
   const head = [
     'Product',
     'Brand',
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
       p.brand,
       p.sku,
       p.category,
-      useLabel(p.use),
+      productUseLabel(p.use),
       p.unit,
       p.price,
       p.mrp,

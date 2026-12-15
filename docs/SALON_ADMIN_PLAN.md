@@ -77,7 +77,13 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
   with tiles (products, low, out, stock value), low-stock alert, filters, stock drawer with
   history, CSV and reorder-list CSV. POS Products tab: stock shown, can't sell more than in
   stock; salon-use items aren't sold. Voiding a bill puts its products back.
-- Next: service categories (tree, image), service photo, MRP vs price, per-service commission.
+- Service catalog (done 2026-12-15, migration 0018): each salon has its own categories with one
+  level of sub-categories, a photo and an order; every category carries the Sanwaro type used by
+  the app (services copy it, so public pages keep working). Services have a photo, MRP (struck
+  through, % off) and their own commission: the stylist's usual %, an own %, or a flat ₹ per
+  service. Only stylists on commission pay earn it; a flat amount never exceeds the line.
+  Services page: category tree + grid/list. POS and the public salon page show the salon's
+  categories, photos and MRP. Old seed type names were moved to today's list.
 - Client segments, LTV, repeat rate, blacklist, CSV.
 - Appointments week view and owner "+ Book".
 

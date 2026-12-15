@@ -31,7 +31,7 @@ import {
 } from './actions';
 
 type StockFilter = 'all' | 'low' | 'out';
-const useLabel = (u: string) => PRODUCT_USES.find((x) => x.value === u)?.label ?? u;
+const productUseLabel = (u: string) => PRODUCT_USES.find((x) => x.value === u)?.label ?? u;
 
 export default function ProductsManager({
   products,
@@ -377,7 +377,7 @@ export default function ProductsManager({
                     <div className="min-w-[180px] flex-1">
                       <p className="font-semibold text-muted-foreground">{p.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {[p.brand, p.sku].filter(Boolean).join(' · ') || useLabel(p.use)}
+                        {[p.brand, p.sku].filter(Boolean).join(' · ') || productUseLabel(p.use)}
                       </p>
                     </div>
                     {!readOnly && (
@@ -484,7 +484,7 @@ function ProductRow({
               : 'bg-primary-soft text-primary-dark'
           )}
         >
-          {useLabel(p.use)}
+          {productUseLabel(p.use)}
         </span>
       </td>
       <td className="px-3 py-3 text-right tabular-nums">

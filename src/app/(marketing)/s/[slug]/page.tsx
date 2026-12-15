@@ -138,12 +138,26 @@ export default async function SalonPage({ params }: { params: Promise<{ slug: st
                       <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
                         {g.items.map((s) => (
                           <li key={s.id} className="flex items-center gap-4 px-5 py-3.5">
+                            {s.photoId && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={`/api/uploads/${s.photoId}`}
+                                alt=""
+                                loading="lazy"
+                                className="h-14 w-14 flex-shrink-0 rounded-xl object-cover"
+                              />
+                            )}
                             <div className="min-w-0 flex-1">
                               <p className="font-semibold text-foreground">{s.name}</p>
                               <p className="text-sm text-muted-foreground">{s.durationMin} min</p>
                             </div>
-                            <span className="font-display text-lg font-semibold tabular-nums text-foreground">
+                            <span className="text-right font-display text-lg font-semibold tabular-nums text-foreground">
                               ₹{s.price}
+                              {s.mrp && s.mrp > s.price ? (
+                                <s className="block font-sans text-xs font-normal text-muted-foreground">
+                                  ₹{s.mrp}
+                                </s>
+                              ) : null}
                             </span>
                             {bookable && (
                               <Link

@@ -147,7 +147,16 @@ export interface PublicSalon {
   weeklyOff: number[];
   photos: { id: string; kind: string }[];
   coverImage: string | null;
-  services: { id: string; name: string; category: string; price: number; durationMin: number }[];
+  /** category = the salon's own top category name (menu heading). */
+  services: {
+    id: string;
+    name: string;
+    category: string;
+    price: number;
+    mrp: number | null;
+    durationMin: number;
+    photoId: string | null;
+  }[];
   stylists: { id: string; name: string }[];
   openNow: boolean;
 }
@@ -163,8 +172,13 @@ export async function getPublicSalon(slug: string): Promise<PublicSalon | null> 
   if (!s) return null;
   const [services, stylists] = await Promise.all([
     sql<PublicSalon['services']>`
-      select id, name, category, price, duration_min as "durationMin"
-      from services where salon_id = ${s.id} and active order by category, price, name`,
+      select x.id, x.name, coalesce(top.name, x.category) as category, x.price, x.mrp,
+             x.duration_min as "durationMin", x.photo_id as "photoId"
+      from services x
+      left join service_categories c on c.id = x.category_id
+      left join service_categories top on top.id = coalesce(c.parent_id, c.id)
+      where x.salon_id = ${s.id} and x.active
+      order by top.position nulls last, top.name, x.price, x.name`,
     bookableStylists(s.id),
   ]);
   return { ...s, services, stylists, openNow: openNow(s.opensAt, s.closesAt, s.weeklyOff) };

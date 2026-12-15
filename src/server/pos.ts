@@ -17,6 +17,23 @@ const TODAY = sql`(now() at time zone 'Asia/Kolkata')::date`;
 const MODES = ['CASH', 'UPI', 'CARD'] as const;
 export type PayMode = (typeof MODES)[number];
 
+/**
+ * Commission on one service line, before GST. Only stylists paid by commission (their % above
+ * 0) earn it. The service's own setting wins over the stylist's %: a flat ₹ per service done,
+ * or its own %. A commission is never more than the line earned.
+ */
+export function lineCommission(
+  service: { commission_pct: number | null; commission_flat: number | null },
+  staffPct: number,
+  qty: number,
+  net: number
+) {
+  if (staffPct <= 0 || net <= 0) return 0;
+  if (service.commission_flat !== null) return Math.min(service.commission_flat * qty, net);
+  const pct = service.commission_pct ?? staffPct;
+  return Math.round((net * pct) / 100);
+}
+
 const lineInput = z.object({
   kind: z.enum(['SERVICE', 'ITEM']),
   serviceId: z.string().uuid().optional(),
@@ -127,8 +144,17 @@ export async function createSale(
         ...new Set(d.lines.filter((l) => l.kind === 'SERVICE').map((l) => l.serviceId!)),
       ];
       const services = serviceIds.length
-        ? await tx<{ id: string; name: string; duration_min: number }[]>`
-            select id, name, duration_min from services
+        ? await tx<
+            {
+              id: string;
+              name: string;
+              duration_min: number;
+              commission_pct: number | null;
+              commission_flat: number | null;
+            }[]
+          >`
+            select id, name, duration_min, commission_pct::float8 as commission_pct, commission_flat
+            from services
             where salon_id = ${salonId} and id = any(${serviceIds}::uuid[])`
         : [];
       if (services.length !== serviceIds.length)
@@ -200,8 +226,10 @@ export async function createSale(
           total,
           tax,
           staffId,
-          // Commission is on the stylist's service work, before GST.
-          commission: l.kind === 'SERVICE' && pct > 0 ? Math.round(((total - tax) * pct) / 100) : 0,
+          commission:
+            l.kind === 'SERVICE'
+              ? lineCommission(svc.get(l.serviceId!)!, pct, l.qty, total - tax)
+              : 0,
           pct,
         };
       });
@@ -445,9 +473,12 @@ export async function addPayment(salonId: string, actorId: string, input: unknow
 export interface PosService {
   id: string;
   name: string;
+  /** The salon's own category name (top category › sub-category). */
   category: string;
   price: number;
+  mrp: number | null;
   durationMin: number;
+  photoId: string | null;
 }
 export interface PosProduct {
   id: string;
@@ -488,8 +519,13 @@ export async function getPosData(salonId: string): Promise<PosData> {
       select name, gst_enabled as "gstEnabled", gst_rate::float8 as "gstRate", upi_id as "upiId"
       from salons where id = ${salonId}`,
     sql<PosService[]>`
-      select id, name, category, price, duration_min as "durationMin"
-      from services where salon_id = ${salonId} and active order by category, name`,
+      select s.id, s.name, s.price, s.mrp, s.duration_min as "durationMin", s.photo_id as "photoId",
+             coalesce(case when p.id is null then c.name else p.name || ' › ' || c.name end, 'Other') as category
+      from services s
+      left join service_categories c on c.id = s.category_id
+      left join service_categories p on p.id = c.parent_id
+      where s.salon_id = ${salonId} and s.active
+      order by coalesce(p.position, c.position), (p.id is not null), c.position, s.position, s.name`,
     sql<PosProduct[]>`
       select id, name, brand, category, price, mrp, stock, unit, reorder_level as "reorderLevel"
       from products where salon_id = ${salonId} and active and use <> 'PROFESSIONAL'

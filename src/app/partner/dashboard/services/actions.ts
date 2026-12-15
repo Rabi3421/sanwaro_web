@@ -2,7 +2,16 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMembership } from '@/server/auth/roles';
-import { addService, deleteService, setServiceActive, updateService } from '@/server/menu';
+import {
+  addCategory,
+  addService,
+  deleteCategory,
+  deleteService,
+  moveCategory,
+  setServiceActive,
+  updateCategory,
+  updateService,
+} from '@/server/menu';
 
 const isId = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 
@@ -14,6 +23,7 @@ async function owner() {
 function refresh() {
   revalidatePath('/partner/dashboard/services');
   revalidatePath('/partner/dashboard/queue');
+  revalidatePath('/partner/dashboard/pos');
   revalidatePath('/staff');
 }
 
@@ -44,6 +54,38 @@ export async function deleteServiceAction(id: string) {
   const { salonId, actorId } = await owner();
   if (!isId(id)) return { ok: false as const, error: 'Not found.' };
   const res = await deleteService(salonId, actorId, id);
+  refresh();
+  return res;
+}
+
+export async function addCategoryAction(input: unknown) {
+  const { salonId, actorId } = await owner();
+  const res = await addCategory(salonId, actorId, input);
+  refresh();
+  return res;
+}
+
+export async function updateCategoryAction(id: string, input: unknown) {
+  const { salonId, actorId } = await owner();
+  if (!isId(id)) return { ok: false as const, error: 'Not found.' };
+  const res = await updateCategory(salonId, actorId, id, input);
+  refresh();
+  return res;
+}
+
+export async function deleteCategoryAction(id: string) {
+  const { salonId, actorId } = await owner();
+  if (!isId(id)) return { ok: false as const, error: 'Not found.' };
+  const res = await deleteCategory(salonId, actorId, id);
+  refresh();
+  return res;
+}
+
+export async function moveCategoryAction(id: string, dir: 'up' | 'down') {
+  const { salonId } = await owner();
+  if (!isId(id) || (dir !== 'up' && dir !== 'down'))
+    return { ok: false as const, error: 'Not found.' };
+  const res = await moveCategory(salonId, id, dir);
   refresh();
   return res;
 }

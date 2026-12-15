@@ -771,7 +771,8 @@ function Catalog({
   useEffect(() => setTab(mode === 'SELL' ? sellTab : 'services'), [mode, sellTab]);
 
   const categories = useMemo(
-    () => [...new Set(data.services.map((s) => s.category))].sort(),
+    // Already in the salon's own category order.
+    () => [...new Set(data.services.map((s) => s.category))],
     [data.services]
   );
   const shown = data.services.filter(
@@ -889,8 +890,18 @@ function Catalog({
                   onClick={() => onService(s.id)}
                   className="group rounded-xl border border-border bg-background p-3.5 text-left transition-colors hover:border-primary hover:bg-primary-soft/30"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-semibold leading-snug text-foreground">{s.name}</p>
+                  <div className="flex items-start gap-3">
+                    {s.photoId && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`/api/uploads/${s.photoId}`}
+                        alt=""
+                        className="h-11 w-11 flex-shrink-0 rounded-lg object-cover"
+                      />
+                    )}
+                    <p className="min-w-0 flex-1 font-semibold leading-snug text-foreground">
+                      {s.name}
+                    </p>
                     <Icon
                       name="PlusCircleIcon"
                       size={20}
@@ -898,8 +909,14 @@ function Catalog({
                     />
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    <span className="font-bold text-foreground">{inr(s.price)}</span> ·{' '}
-                    {s.durationMin} min
+                    <span className="font-bold text-foreground">{inr(s.price)}</span>
+                    {s.mrp && s.mrp > s.price ? (
+                      <>
+                        {' '}
+                        <s>{inr(s.mrp)}</s>
+                      </>
+                    ) : null}{' '}
+                    · {s.durationMin} min
                     {gstRate > 0 && ` · GST ${gstRate}%`}
                   </p>
                 </button>

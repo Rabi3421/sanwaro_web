@@ -33,12 +33,21 @@ try {
       await sql`insert into services (salon_id, name, category, price, duration_min)
                 values (${s.id}, ${name}, ${category}, ${price}, ${mins})`;
     }
+    // One salon category per type, like migration 0018 does for older salons.
+    await sql`
+      insert into service_categories (salon_id, name, type)
+      select distinct ${s.id}::uuid, initcap(replace(category, '-', ' ')), category
+      from services where salon_id = ${s.id}`;
+    await sql`
+      update services x set category_id = c.id from service_categories c
+      where x.salon_id = ${s.id} and c.salon_id = x.salon_id and c.type = x.category`;
     for (const [phone, name, role] of [
       ['+919000000004', 'Ravi Kumar', 'STAFF'],
       ['+919000000005', 'Sonu Das', 'STAFF'],
       ['+919000000006', 'Priya Reception', 'RECEPTION'],
     ]) {
-      const [m] = await sql`insert into users (phone, name) values (${phone}, ${name}) returning id`;
+      const [m] =
+        await sql`insert into users (phone, name) values (${phone}, ${name}) returning id`;
       const salary = role === 'STAFF' ? 0 : 12000;
       await sql`insert into salon_members (salon_id, user_id, role, display_name, commission_pct, serves_customers,
                                            pay_type, monthly_salary)
