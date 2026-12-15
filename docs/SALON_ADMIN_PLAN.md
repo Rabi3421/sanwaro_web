@@ -40,7 +40,7 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
 | Catalog → Services | Flat menu with category text, hide/delete | Category tree with images, photos, MRP/offer price, per-service commission, home flag. Phase 3 |
 | Products / Packages / Memberships | Products with stock (Phase 3) | Packages, memberships: Phase 4 |
 | Offers / Loyalty / Reviews | Reviews "Soon" | Phase 4 |
-| Clients | List + notes + history | Segments, LTV, repeat rate, blacklist, CSV. Phase 3 |
+| Clients | Segments, LTV, repeat rate, block, import/export (Phase 3) | Groups/tags, campaigns: Phase 5 |
 | Staff | Done (roles, PIN, pay types, payroll) | Per-service commission later |
 | Locations | One salon per membership; `/choose` to switch | Location switcher in the top bar (Phase 1, uses existing memberships). Real multi-branch "business" later |
 | WhatsApp | Notifications print to log | Phase 5 (needs Meta WABA + MSG91/Gupshup account) |
@@ -84,7 +84,13 @@ everything is built in Sanwaro's own design (terracotta `#B56F4A`, cream, Fraunc
   service. Only stylists on commission pay earn it; a flat amount never exceeds the line.
   Services page: category tree + grid/list. POS and the public salon page show the salon's
   categories, photos and MRP. Old seed type names were moved to today's list.
-- Client segments, LTV, repeat rate, blacklist, CSV.
+- Client segments (done 2026-12-15, migration 0019): worked out live from visits (finished
+  appointments + counter sales) and bills. One stage each (New, Regular, At risk, Lapsed, One
+  visit only, No visits yet) plus VIP (3+ visits, top 10% spend) and No-show risk flags; rules in
+  `src/lib/clients.ts`. KPIs: clients, average lifetime value, repeat rate, at risk. Block with a
+  reason (refuses online booking, flagged at POS), CSV import (name / mobile / notes, 5,000 rows,
+  existing clients keep their details) and CSV export of any segment. Client panel shows stage,
+  lifetime spend incl. product sales, visit gap, and a "we miss you" WhatsApp for at-risk clients.
 - Appointments week view and owner "+ Book".
 
 **Phase 4 — retention**: packages (holdings, sessions), memberships (benefits applied in POS),

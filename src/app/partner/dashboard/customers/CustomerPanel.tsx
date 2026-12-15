@@ -11,7 +11,9 @@ import { Input, Textarea } from '@/components/ui/Field';
 import { formatDateTime, timeAgo } from '@/lib/datetime';
 import { inr } from '@/lib/pay';
 import type { CustomerDetail } from '@/server/customers';
-import { updateCustomerAction } from './actions';
+import { STAGE_LABEL, STAGE_TONE, winBackText } from '@/lib/clients';
+import { cn } from '@/lib/cn';
+import { setCustomerBlockedAction, updateCustomerAction } from './actions';
 
 const MODE: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
 const STATUS: Record<string, { label: string; tone: 'neutral' | 'danger' | 'warning' }> = {
@@ -26,9 +28,24 @@ const STATUS: Record<string, { label: string; tone: 'neutral' | 'danger' | 'warn
 type Props = {
   customer: Omit<CustomerDetail, 'phone'> & { phone: string | null; waPhone: string | null };
   closeHref: string;
+  salonName: string;
+  canManage: boolean;
 };
 
-export default function CustomerPanel({ customer: c, closeHref }: Props) {
+export default function CustomerPanel({ customer: c, closeHref, salonName, canManage }: Props) {
+  const [blocking, setBlocking] = useState(false);
+  const [reason, setReason] = useState('');
+  const [blockError, setBlockError] = useState<string | null>(null);
+  const block = (on: boolean) =>
+    start(async () => {
+      setBlockError(null);
+      const res = await setCustomerBlockedAction(c.id, on, reason);
+      if (!res.ok) return setBlockError(res.error ?? 'Could not change this.');
+      setBlocking(false);
+      setReason('');
+      router.refresh();
+    });
+  const winBack = c.stage === 'AT_RISK' || c.stage === 'LAPSED' || c.stage === 'ONE_TIME';
   const [name, setName] = useState(c.name);
   const [notes, setNotes] = useState(c.notes);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -36,7 +53,6 @@ export default function CustomerPanel({ customer: c, closeHref }: Props) {
   const [pending, start] = useTransition();
   const router = useRouter();
   const dirty = name !== c.name || notes !== c.notes;
-  const done = c.visits.filter((v) => v.status === 'COMPLETED');
 
   const save = () =>
     start(async () => {
@@ -53,6 +69,23 @@ export default function CustomerPanel({ customer: c, closeHref }: Props) {
         <div className="min-w-0">
           <h2 className="truncate font-display text-2xl font-semibold text-foreground">{c.name}</h2>
           {c.phone && <p className="text-sm text-muted-foreground">{c.phone}</p>}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <span
+              className={cn('rounded-full px-2.5 py-0.5 text-xs font-bold', STAGE_TONE[c.stage])}
+            >
+              {STAGE_LABEL[c.stage]}
+            </span>
+            {c.vip && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-0.5 text-xs font-bold text-warning-foreground">
+                <Icon name="StarIcon" size={12} /> VIP
+              </span>
+            )}
+            {c.noShowRisk && (
+              <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-bold text-danger-foreground">
+                {c.noShows} no-show{c.noShows === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
         </div>
         <Link
           href={closeHref}
@@ -64,29 +97,90 @@ export default function CustomerPanel({ customer: c, closeHref }: Props) {
         </Link>
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-        <Mini label="Visits" value={String(done.length)} />
-        <Mini label="Spent" value={inr(c.spent)} />
-        <Mini label="Last visit" value={done[0] ? timeAgo(done[0].date) : '—'} />
-      </div>
-      {c.favouriteStylist && (
-        <p className="mt-3 text-sm text-muted-foreground">
-          Usually goes to{' '}
-          <span className="font-semibold text-foreground">{c.favouriteStylist}</span>
-        </p>
+      {c.blocked && (
+        <div className="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-foreground">
+          <p className="font-bold">Blocked{c.blockedAt ? ` ${timeAgo(c.blockedAt)}` : ''}</p>
+          {c.blockedReason && <p className="mt-0.5">{c.blockedReason}</p>}
+          <p className="mt-1 text-xs">They can’t book online. The desk can still serve them.</p>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => block(false)}
+              disabled={pending}
+              className="mt-2 font-bold underline"
+            >
+              Unblock
+            </button>
+          )}
+        </div>
       )}
-      {c.waPhone && (
-        <Button
-          className="mt-4"
-          size="sm"
-          variant="secondary"
-          icon="ChatBubbleLeftRightIcon"
-          href={`https://wa.me/${c.waPhone}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          WhatsApp
-        </Button>
+
+      <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+        <Mini label="Visits" value={String(c.visitCount)} />
+        <Mini label="Lifetime spend" value={inr(c.spent)} />
+        <Mini label="Last visit" value={c.lastVisitAt ? timeAgo(c.lastVisitAt) : '—'} />
+      </div>
+      <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
+        {c.visitCount > 0 && (
+          <li>
+            Average bill <span className="font-semibold text-foreground">{inr(c.avgBill)}</span>
+            {c.avgGapDays !== null && (
+              <>
+                {' '}
+                · comes every{' '}
+                <span className="font-semibold text-foreground">
+                  {c.avgGapDays < 1 ? 'day' : `~${c.avgGapDays} days`}
+                </span>
+              </>
+            )}
+          </li>
+        )}
+        {c.favouriteStylist && (
+          <li>
+            Usually goes to{' '}
+            <span className="font-semibold text-foreground">{c.favouriteStylist}</span>
+          </li>
+        )}
+      </ul>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {c.waPhone && (
+          <Button
+            size="sm"
+            variant={winBack ? 'primary' : 'secondary'}
+            icon="ChatBubbleLeftRightIcon"
+            href={`https://wa.me/${c.waPhone}${winBack ? `?text=${encodeURIComponent(winBackText(c.name, salonName, c.stage))}` : ''}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {winBack ? 'Send “we miss you”' : 'WhatsApp'}
+          </Button>
+        )}
+        {canManage && !c.blocked && !blocking && (
+          <Button size="sm" variant="ghost" icon="NoSymbolIcon" onClick={() => setBlocking(true)}>
+            Block
+          </Button>
+        )}
+      </div>
+      {blocking && (
+        <div className="mt-3 space-y-2 rounded-xl border border-border p-3">
+          <Input
+            label="Why block this client?"
+            placeholder="e.g. Missed 3 bookings, rude to staff"
+            value={reason}
+            maxLength={200}
+            onChange={(e) => setReason(e.target.value)}
+            error={blockError ?? undefined}
+            hint="Only your team sees this. They won’t be able to book online."
+          />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setBlocking(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="danger" onClick={() => block(true)} disabled={pending}>
+              Block
+            </Button>
+          </div>
+        </div>
       )}
 
       <form
@@ -148,6 +242,11 @@ export default function CustomerPanel({ customer: c, closeHref }: Props) {
                     <div className="min-w-0">
                       <p className="font-semibold text-foreground">
                         {v.services.length ? v.services.join(', ') : 'Visit'}
+                        {v.status === 'SALE' && (
+                          <span className="ml-1.5 text-xs font-semibold text-muted-foreground">
+                            · counter sale
+                          </span>
+                        )}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {formatDateTime(v.date)}

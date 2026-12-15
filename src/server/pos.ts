@@ -559,6 +559,7 @@ export interface CustomerHit {
   name: string;
   phone: string | null;
   visits: number;
+  blocked: boolean;
 }
 
 export async function searchCustomers(salonId: string, q: string): Promise<CustomerHit[]> {
@@ -567,7 +568,8 @@ export async function searchCustomers(salonId: string, q: string): Promise<Custo
   const digits = term.replace(/\D/g, '');
   return sql<CustomerHit[]>`
     select c.id, c.name, c.phone,
-           (select count(*)::int from appointments a where a.customer_id = c.id and a.status = 'COMPLETED') as visits
+           (select count(*)::int from appointments a where a.customer_id = c.id and a.status = 'COMPLETED') as visits,
+           (c.blocked_at is not null) as blocked
     from customers c
     where c.salon_id = ${salonId} and c.phone is not null
       and (c.name ilike ${'%' + term + '%'} ${digits.length >= 3 ? sql`or c.phone like ${'%' + digits + '%'}` : sql``})

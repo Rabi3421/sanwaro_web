@@ -604,7 +604,13 @@ function CustomerPicker({
                           <span className="font-semibold text-foreground">{h.name}</span>
                           <span className="ml-2 tabular-nums text-muted-foreground">{h.phone}</span>
                         </span>
-                        <span className="text-xs text-muted-foreground">{h.visits} visits</span>
+                        {h.blocked ? (
+                          <span className="rounded-full bg-danger-soft px-2 py-0.5 text-xs font-bold text-danger-foreground">
+                            Blocked
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">{h.visits} visits</span>
+                        )}
                       </button>
                     </li>
                   ))}

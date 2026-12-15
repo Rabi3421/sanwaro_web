@@ -306,6 +306,16 @@ export async function createBooking(user: SessionUser, input: unknown): Promise<
   )
     return { ok: false, error: 'You work at this salon, so you can’t book it as a customer.' };
 
+  const [blocked] = await sql`
+    select 1 from customers
+    where salon_id = ${d.salonId} and (user_id = ${user.id} or phone = ${user.phone}) and blocked_at is not null
+    limit 1`;
+  if (blocked)
+    return {
+      ok: false,
+      error: `${salon.name} isn’t taking online bookings from this account. Please call the salon.`,
+    };
+
   const [{ here, total }] = await sql<{ here: number; total: number }[]>`
     select count(*) filter (where a.salon_id = ${d.salonId})::int as here, count(*)::int as total
     from appointments a join customers c on c.id = a.customer_id
