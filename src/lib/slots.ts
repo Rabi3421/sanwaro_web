@@ -57,6 +57,8 @@ export interface BusyTime {
   /** epoch ms */
   start: number;
   end: number;
+  /** Not a booking: outside their hours or time off. */
+  off?: boolean;
 }
 
 export interface Slot {

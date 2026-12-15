@@ -1,5 +1,6 @@
 import 'server-only';
 import { sql } from './db';
+import { offBlocks, type OffBlock } from './schedule';
 
 /** Every visit on one day: walk-ins from the queue and (later) bookings from the app or phone. */
 
@@ -45,6 +46,8 @@ export interface DayBook {
   closedToday: boolean;
   visits: DayVisit[];
   stylists: DayStylist[];
+  /** When people are off (time off, outside their own hours), per day. */
+  off: OffBlock[];
 }
 
 export async function getDayBook(salonId: string, date: string): Promise<DayBook> {
@@ -94,7 +97,15 @@ export async function getBook(salonId: string, date: string, to: string): Promis
                                     between ${date}::date and ${to}::date))
       order by m.created_at`,
   ]);
-  return { date, to, ...salon, visits, stylists };
+  const dates: string[] = [];
+  for (let d = date; d <= to && dates.length < 31;) {
+    dates.push(d);
+    const n = new Date(`${d}T00:00:00Z`);
+    n.setUTCDate(n.getUTCDate() + 1);
+    d = n.toISOString().slice(0, 10);
+  }
+  const off = await offBlocks(salonId, dates);
+  return { date, to, ...salon, visits, stylists, off };
 }
 
 /** "YYYY-MM-DD" in India time. */

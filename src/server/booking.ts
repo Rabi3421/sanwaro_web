@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sql } from './db';
 import { audit } from './audit';
 import { appUrl, sendSms } from './notify';
+import { offBlocks } from './schedule';
 import { onBookingConfirmed } from './wa';
 import type { SessionUser } from './auth/session';
 import {
@@ -229,7 +230,19 @@ export async function busyOn(
       and status in ('BOOKED', 'CONFIRMED', 'IN_SERVICE')
       and (${exceptId}::uuid is null or id <> ${exceptId}::uuid)
       and coalesce(service_date, (starts_at at time zone 'Asia/Kolkata')::date) = ${date}::date`;
-  return rows.map((r) => ({ staffId: r.staffId, start: r.start.getTime(), end: r.end.getTime() }));
+  const booked = rows.map((r) => ({
+    staffId: r.staffId,
+    start: r.start.getTime(),
+    end: r.end.getTime(),
+  }));
+  // Outside someone's own hours, and their time off, they can't be booked either.
+  const off = (await offBlocks(salonId, [date])).map((b) => ({
+    staffId: b.staffId,
+    start: istInstant(date, b.from),
+    end: istInstant(date, b.to),
+    off: true,
+  }));
+  return [...booked, ...off];
 }
 
 export async function chosenServices(salonId: string, serviceIds: string[]) {
@@ -354,7 +367,8 @@ export async function createBooking(user: SessionUser, input: unknown): Promise<
     ? [d.staffId]
     : [...slot.free].sort(
         (a, b) =>
-          busy.filter((x) => x.staffId === a).length - busy.filter((x) => x.staffId === b).length
+          busy.filter((x) => x.staffId === a && !x.off).length -
+          busy.filter((x) => x.staffId === b && !x.off).length
       );
 
   let id: string | null = null;

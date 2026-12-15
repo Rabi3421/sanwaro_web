@@ -6,11 +6,12 @@ import Icon from '@/components/ui/AppIcon';
 import { cn } from '@/lib/cn';
 
 const TABS = [
-  { href: '/staff', label: 'Today', icon: 'SunIcon' },
+  { href: '/staff', label: 'Today', icon: 'HomeIcon' },
   { href: '/staff/calendar', label: 'Calendar', icon: 'CalendarDaysIcon', desk: true },
   { href: '/staff/billing', label: 'Billing', icon: 'ShoppingBagIcon', desk: true },
   { href: '/staff/bookings', label: 'Bookings', icon: 'ListBulletIcon' },
   { href: '/staff/clients', label: 'Clients', icon: 'UsersIcon' },
+  { href: '/staff/time-off', label: 'Time off', icon: 'SunIcon' },
   { href: '/staff/pay', label: 'My pay', icon: 'BanknotesIcon' },
   { href: '/staff/profile', label: 'Profile', icon: 'UserCircleIcon' },
 ];

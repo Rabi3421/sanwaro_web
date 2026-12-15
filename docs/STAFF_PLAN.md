@@ -38,5 +38,16 @@ take over a customer’s account by typing their mobile number.
      typed-in items can be priced. Voiding a bill stays owner-only.
    - Not yet: collecting a balance on an old bill from the staff dashboard, the bills list
      for the desk, stylists booking their own clients.
-3. Time off (staff request, owner approves, no bookings on those days) and per-person working
-   hours.
+3. Time off and working hours. Done 2026-12-15 (migration 0029, `src/server/schedule.ts`):
+   - **Hours**: by default a member works whenever the salon is open; the owner can give them
+     their own days and times (Team → Time off & hours → Edit).
+   - **Time off**: whole days or part of one day, with a reason (leave, sick, personal, other).
+     Staff ask from their Time off tab (owner emailed, approve/decline with a note, staff
+     emailed); the owner can add it directly; either can cancel before it ends.
+   - **Effect**: out-of-hours and approved time off are “off blocks” added to `busyOn`, so
+     online booking, desk booking and moving bookings skip them (and they don’t count as load
+     when sharing “any stylist”). Approving or adding lists bookings already in that time for
+     the owner to move. The queue shows who is away (“Sick · off today”, “Leave · back 2 pm”),
+     won’t take a walk-in for someone off for the day and leaves them out of wait estimates.
+     The calendar stripes off-time in each person’s column.
+   - Not yet: leave balances / allowances, recurring breaks (lunch), shift swaps.

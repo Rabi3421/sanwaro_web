@@ -70,7 +70,7 @@ export default function QueueBoard({
       1) as StaffColorIndex;
   const nameOf = (id: string | null) =>
     board.stylists.find((s) => s.userId === id)?.name.split(' ')[0] ?? 'Stylist';
-  const freeStylists = board.stylists.filter((s) => !s.serving);
+  const freeStylists = board.stylists.filter((s) => !s.serving && !s.away);
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
     start(async () => {
@@ -143,6 +143,17 @@ export default function QueueBoard({
                   {cur ? (
                     <Badge tone="primary" dot>
                       Busy
+                    </Badge>
+                  ) : s.away ? (
+                    <Badge tone="warning" dot>
+                      {s.away.label} ·{' '}
+                      {s.away.backAt
+                        ? `back ${new Date(s.away.backAt).toLocaleTimeString('en-IN', {
+                            timeZone: 'Asia/Kolkata',
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}`
+                        : 'off today'}
                     </Badge>
                   ) : (
                     <Badge tone="success" dot>

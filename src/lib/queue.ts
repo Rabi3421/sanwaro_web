@@ -44,6 +44,8 @@ export interface QueueStylist {
   userId: string;
   name: string;
   serving: QueueEntry | null;
+  /** Off right now (time off or outside their hours); backAt null = not back today. */
+  away?: { label: string; backAt: string | null } | null;
 }
 
 export interface Estimate {
@@ -67,6 +69,11 @@ export function estimateQueue(
   const freeAt = new Map<string, number>();
   for (const s of stylists) {
     const cur = s.serving;
+    // Someone away takes no one until they're back (and not at all if not back today).
+    if (s.away && !cur) {
+      if (s.away.backAt) freeAt.set(s.userId, Math.max(now, new Date(s.away.backAt).getTime()));
+      continue;
+    }
     const expectedEnd = cur?.startedAt
       ? new Date(cur.startedAt).getTime() + cur.durationMin * 60_000
       : now;

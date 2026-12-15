@@ -375,6 +375,28 @@ function CalendarBoardInner({
                         aria-label="Now"
                       />
                     )}
+                    {c.staffId &&
+                      book.off
+                        .filter((o) => o.staffId === c.staffId && o.date === c.date)
+                        .map((o) => {
+                          const top = Math.max(o.from, start);
+                          const bottom = Math.min(o.to, end);
+                          if (bottom <= top) return null;
+                          return (
+                            <div
+                              key={`${o.from}-${o.label}`}
+                              className="pointer-events-none absolute inset-x-0 z-[4] flex items-start justify-center overflow-hidden bg-[repeating-linear-gradient(135deg,rgba(120,113,108,0.10)_0,rgba(120,113,108,0.10)_6px,transparent_6px,transparent_12px)] pt-1"
+                              style={{
+                                top: (top - start) * PX_PER_MIN,
+                                height: (bottom - top) * PX_PER_MIN,
+                              }}
+                            >
+                              <span className="rounded bg-card/90 px-1.5 text-[10px] font-semibold text-muted-foreground">
+                                {o.label}
+                              </span>
+                            </div>
+                          );
+                        })}
                     {layLanes(inColumn(c)).map((b) => (
                       <button
                         key={b.v.id}
@@ -415,7 +437,7 @@ function CalendarBoardInner({
       <p className="mt-4 text-sm text-muted-foreground">
         {readOnly
           ? 'Grey shows when you’re closed.'
-          : 'Click an empty time to book it. Click a booking to check the client in, move or cancel it. Grey shows when you’re closed.'}
+          : 'Click an empty time to book it. Click a booking to check the client in, move or cancel it. Grey shows when you’re closed; striped, when someone is off.'}
       </p>
 
       {draft && (

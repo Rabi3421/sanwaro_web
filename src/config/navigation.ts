@@ -137,6 +137,7 @@ export const partnerNav: PartnerNavItem[] = [
     children: [
       { label: 'Staff', href: '/partner/dashboard/staff' },
       { label: 'Staff pay', href: '/partner/dashboard/pay' },
+      { label: 'Time off & hours', href: '/partner/dashboard/schedule' },
     ],
   },
   { label: 'Reports', href: '/partner/dashboard/analytics', icon: 'ChartBarIcon' },
@@ -170,6 +171,7 @@ export const PARTNER_READY_PAGES = [
   '/partner/dashboard/whatsapp/automations',
   '/partner/dashboard/customers',
   '/partner/dashboard/staff',
+  '/partner/dashboard/schedule',
   '/partner/dashboard/pay',
   '/partner/dashboard/analytics',
   '/partner/dashboard/profile',

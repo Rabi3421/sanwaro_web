@@ -87,7 +87,7 @@ export async function ownerSlots(
 async function pickOrder(salonId: string, date: string, slot: Slot, staffId: string | null) {
   if (staffId) return [staffId];
   const busy = await busyOn(salonId, date);
-  const load = (id: string) => busy.filter((b) => b.staffId === id).length;
+  const load = (id: string) => busy.filter((b) => b.staffId === id && !b.off).length;
   return [...slot.free].sort((a, b) => load(a) - load(b));
 }
 

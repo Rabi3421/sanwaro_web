@@ -51,7 +51,10 @@ export default function AddWalkIn({
     const fastest = pickStylist(freeAt, null);
     return {
       fastest: fastest ? { id: fastest, wait: wait(fastest) } : null,
-      each: board.stylists.map((s) => ({ id: s.userId, name: s.name, wait: wait(s.userId) })),
+      // Someone off for the rest of today can't be picked.
+      each: board.stylists
+        .filter((s) => freeAt.has(s.userId))
+        .map((s) => ({ id: s.userId, name: s.name, wait: wait(s.userId) })),
     };
   }, [board, now]);
 

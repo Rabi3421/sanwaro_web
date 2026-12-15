@@ -5,6 +5,7 @@ import { randomToken } from './crypto';
 import { normalizeIndianPhone } from './phone';
 import { audit } from './audit';
 import { estimateQueue, type QueueEntry, type QueueStylist } from '@/lib/queue';
+import { awayNow } from './schedule';
 
 const TODAY = sql`(now() at time zone 'Asia/Kolkata')::date`;
 
@@ -69,7 +70,7 @@ async function stylistsOf(salonId: string) {
 }
 
 export async function getQueueBoard(salonId: string): Promise<QueueBoard> {
-  const [stylists, rows, services, [salon], [takings]] = await Promise.all([
+  const [stylists, rows, services, [salon], [takings], away] = await Promise.all([
     stylistsOf(salonId),
     sql<Row[]>`
       select ${entryColumns}
@@ -90,6 +91,7 @@ export async function getQueueBoard(salonId: string): Promise<QueueBoard> {
              count(distinct p.bill_id)::int as bills
       from bill_payments p join bills b on b.id = p.bill_id
       where p.salon_id = ${salonId} and p.business_date = ${TODAY} and b.voided_at is null`,
+    awayNow(salonId),
   ]);
   const entries = rows.map(toEntry);
   return {
@@ -99,6 +101,7 @@ export async function getQueueBoard(salonId: string): Promise<QueueBoard> {
     stylists: stylists.map((s) => ({
       ...s,
       serving: entries.find((e) => e.status === 'IN_SERVICE' && e.staffId === s.userId) ?? null,
+      away: away.get(s.userId) ?? null,
     })),
     waiting: entries.filter((e) => e.status === 'WAITING'),
     toBill: entries.filter((e) => e.status === 'COMPLETED' && !e.bill),
@@ -145,6 +148,14 @@ export async function addWalkIn(
 
   if (d.staffId && !(await stylistsOf(salonId)).some((s) => s.userId === d.staffId)) {
     return { ok: false, error: 'That stylist isn’t taking customers.' };
+  }
+  if (d.staffId) {
+    const off = (await awayNow(salonId)).get(d.staffId);
+    if (off && !off.backAt)
+      return {
+        ok: false,
+        error: `That stylist is off for the rest of today (${off.label.toLowerCase()}).`,
+      };
   }
 
   const price = services.reduce((a, s) => a + s.price, 0);
