@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { handleWebhook, signatureOk, verifyChallenge, type WebhookBody } from '@/server/whatsapp';
+import { handleInbound } from '@/server/inbox';
 
-/** Meta's WhatsApp webhook: delivery receipts, STOP/START replies and template reviews. */
+/** Meta's WhatsApp webhook: delivery receipts, clients' messages, STOP/START and template reviews. */
 export const dynamic = 'force-dynamic';
 
 /** Meta checks the URL once, when it is saved in the app's webhook settings. */
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
   }
   try {
     await handleWebhook(body);
+    await handleInbound(body);
   } catch (e) {
     // Meta retries on errors; log and let it try again.
     console.error('whatsapp webhook failed', e);

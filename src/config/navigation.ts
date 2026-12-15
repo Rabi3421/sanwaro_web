@@ -123,6 +123,7 @@ export const partnerNav: PartnerNavItem[] = [
     icon: 'ChatBubbleOvalLeftEllipsisIcon',
     children: [
       { label: 'Overview', href: '/partner/dashboard/whatsapp' },
+      { label: 'Inbox', href: '/partner/dashboard/whatsapp/inbox' },
       { label: 'Campaigns', href: '/partner/dashboard/whatsapp/campaigns' },
       { label: 'Templates', href: '/partner/dashboard/whatsapp/templates' },
       { label: 'Automatic messages', href: '/partner/dashboard/whatsapp/automations' },
@@ -163,6 +164,7 @@ export const PARTNER_READY_PAGES = [
   '/partner/dashboard/loyalty',
   '/partner/dashboard/reviews',
   '/partner/dashboard/whatsapp',
+  '/partner/dashboard/whatsapp/inbox',
   '/partner/dashboard/whatsapp/campaigns',
   '/partner/dashboard/whatsapp/templates',
   '/partner/dashboard/whatsapp/automations',

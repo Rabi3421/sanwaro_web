@@ -28,6 +28,7 @@ export default async function CampaignsPage({
   return (
     <>
       <WaHeader
+        salonId={membership.salonId}
         active="/partner/dashboard/whatsapp/campaigns"
         live={waStatus().live}
         text="Send one approved message to a group of clients, now or at a time you pick. Clients who opted out or are blocked are left out."

@@ -15,6 +15,7 @@ export default async function AutomationsPage() {
   return (
     <>
       <WaHeader
+        salonId={membership.salonId}
         active="/partner/dashboard/whatsapp/automations"
         live={waStatus().live}
         text="Sanwaro sends these for you on WhatsApp. Each one goes to a client once, and never to clients who opted out."

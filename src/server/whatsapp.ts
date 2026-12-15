@@ -99,6 +99,54 @@ export async function sendTemplate(
   return id;
 }
 
+/** Free text, allowed only within 24 hours of the client's last message. Returns the id. */
+export async function sendText(phone: string, text: string): Promise<string> {
+  if (!waLive()) {
+    devLog(phone, text);
+    return `dev.${randomToken(12)}`;
+  }
+  const json = (await graph(`${env().phoneId}/messages`, {
+    method: 'POST',
+    body: {
+      messaging_product: 'whatsapp',
+      to: metaNumber(phone),
+      type: 'text',
+      text: { body: text, preview_url: true },
+    },
+  })) as { messages?: { id: string }[] };
+  const id = json.messages?.[0]?.id;
+  if (!id) throw new Error('WhatsApp did not return a message id');
+  return id;
+}
+
+/** Shows the client blue ticks on their message. Best effort. */
+export async function markRead(wamid: string) {
+  if (!waLive() || wamid.startsWith('dev.')) return;
+  try {
+    await graph(`${env().phoneId}/messages`, {
+      method: 'POST',
+      body: { messaging_product: 'whatsapp', status: 'read', message_id: wamid },
+    });
+  } catch (e) {
+    console.error('whatsapp mark read failed', e);
+  }
+}
+
+/** A photo, voice note or file a client sent, fetched from Meta (links expire, so on demand). */
+export async function fetchMedia(
+  mediaId: string
+): Promise<{ data: ArrayBuffer; type: string } | null> {
+  if (!env().token) return null;
+  const meta = (await graph(mediaId)) as { url?: string; mime_type?: string };
+  if (!meta.url) return null;
+  const res = await fetch(meta.url, { headers: { Authorization: `Bearer ${env().token}` } });
+  if (!res.ok) return null;
+  return {
+    data: await res.arrayBuffer(),
+    type: meta.mime_type ?? res.headers.get('content-type') ?? 'application/octet-stream',
+  };
+}
+
 /** Sends a template to Meta for review. Returns Meta's id and status. */
 export async function submitToMeta(t: {
   name: string;
@@ -260,6 +308,31 @@ export function signatureOk(raw: string, header: string | null): boolean {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
+interface MediaPart {
+  id: string;
+  caption?: string;
+  mime_type?: string;
+  filename?: string;
+}
+
+export interface InboundMessage {
+  id: string;
+  from: string;
+  timestamp?: string;
+  type: string;
+  context?: { id?: string };
+  text?: { body?: string };
+  button?: { text?: string };
+  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
+  reaction?: { emoji?: string; message_id?: string };
+  location?: { name?: string; address?: string; latitude?: number; longitude?: number };
+  image?: MediaPart;
+  audio?: MediaPart;
+  video?: MediaPart;
+  document?: MediaPart;
+  sticker?: MediaPart;
+}
+
 export interface WebhookBody {
   entry?: {
     changes?: {
@@ -270,12 +343,8 @@ export interface WebhookBody {
           status: string;
           errors?: { title?: string; message?: string }[];
         }[];
-        messages?: {
-          from: string;
-          type: string;
-          text?: { body?: string };
-          button?: { text?: string };
-        }[];
+        messages?: InboundMessage[];
+        contacts?: { wa_id?: string; profile?: { name?: string } }[];
         event?: string;
         message_template_id?: number | string;
         reason?: string | null;
@@ -296,14 +365,14 @@ export async function handleWebhook(body: WebhookBody) {
         if (status === 'FAILED') {
           const why = s.errors?.[0]?.message ?? s.errors?.[0]?.title ?? 'Failed';
           await sql`update wa_messages set status = 'FAILED', failed_at = now(), error = ${why.slice(0, 300)}
-                    where wamid = ${s.id}`;
+                    where wamid = ${s.id} and direction = 'OUT'`;
         } else if (RANK[status]) {
           // Receipts can arrive out of order: never step back from READ to DELIVERED.
           await sql`
             update wa_messages set status = ${status},
               delivered_at = case when ${status} in ('DELIVERED', 'READ') then coalesce(delivered_at, now()) else delivered_at end,
               read_at = case when ${status} = 'READ' then coalesce(read_at, now()) else read_at end
-            where wamid = ${s.id} and status <> 'FAILED'
+            where wamid = ${s.id} and direction = 'OUT' and status <> 'FAILED'
               and (case status when 'SENT' then 1 when 'DELIVERED' then 2 when 'READ' then 3 else 0 end) < ${RANK[status]}`;
         }
       }

@@ -2,26 +2,31 @@ import React from 'react';
 import Link from 'next/link';
 import Icon from '@/components/ui/AppIcon';
 import { cn } from '@/lib/cn';
+import { inboxCounts } from '@/server/inbox';
 
 const TABS = [
   { href: '/partner/dashboard/whatsapp', label: 'Overview' },
+  { href: '/partner/dashboard/whatsapp/inbox', label: 'Inbox' },
   { href: '/partner/dashboard/whatsapp/campaigns', label: 'Campaigns' },
   { href: '/partner/dashboard/whatsapp/templates', label: 'Templates' },
   { href: '/partner/dashboard/whatsapp/automations', label: 'Automatic messages' },
 ];
 
 /** Title, a line about the page, the live/test badge and the WhatsApp tabs. */
-export default function WaHeader({
+export default async function WaHeader({
+  salonId,
   active,
   text,
   live,
   action,
 }: {
+  salonId: string;
   active: string;
   text: string;
   live: boolean;
   action?: React.ReactNode;
 }) {
+  const { unread } = await inboxCounts(salonId);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -65,6 +70,11 @@ export default function WaHeader({
             )}
           >
             {t.label}
+            {t.label === 'Inbox' && unread > 0 && (
+              <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-bold text-white">
+                {unread}
+              </span>
+            )}
           </Link>
         ))}
       </nav>

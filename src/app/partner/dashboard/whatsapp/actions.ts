@@ -12,6 +12,7 @@ import {
   setClientOptOut,
   submitTemplate,
 } from '@/server/wa';
+import { replyTemplate, replyText, setThreadDone, threadForClient } from '@/server/inbox';
 import { isSegment } from '@/lib/clients';
 
 const BASE = '/partner/dashboard/whatsapp';
@@ -90,4 +91,40 @@ export async function setOptOutAction(customerId: string, optedOut: boolean) {
   const res = await setClientOptOut(o.salonId, o.userId, customerId, !!optedOut);
   revalidatePath('/partner/dashboard/customers');
   return res;
+}
+
+// ---- inbox ----
+
+export async function replyTextAction(threadId: string, text: string) {
+  const o = await owner(`${BASE}/inbox`);
+  if (o.viewOnly) return viewOnly;
+  if (!isId(threadId)) return notFound;
+  const res = await replyText(o.salonId, o.userId, threadId, String(text ?? ''));
+  revalidatePath(`${BASE}/inbox`);
+  return res;
+}
+
+export async function replyTemplateAction(threadId: string, templateId: string) {
+  const o = await owner(`${BASE}/inbox`);
+  if (o.viewOnly) return viewOnly;
+  if (!isId(threadId) || !isId(templateId)) return notFound;
+  const res = await replyTemplate(o.salonId, o.userId, threadId, templateId);
+  revalidatePath(`${BASE}/inbox`);
+  return res;
+}
+
+export async function setThreadDoneAction(threadId: string, done: boolean) {
+  const o = await owner(`${BASE}/inbox`);
+  if (o.viewOnly) return viewOnly;
+  if (!isId(threadId)) return notFound;
+  const res = await setThreadDone(o.salonId, threadId, !!done);
+  revalidatePath(`${BASE}/inbox`);
+  return res;
+}
+
+export async function openChatAction(customerId: string) {
+  const o = await owner('/partner/dashboard/customers');
+  if (o.viewOnly) return viewOnly;
+  if (!isId(customerId)) return notFound;
+  return threadForClient(o.salonId, o.userId, customerId);
 }

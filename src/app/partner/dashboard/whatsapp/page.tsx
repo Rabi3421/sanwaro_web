@@ -39,6 +39,7 @@ export default async function WhatsAppPage() {
   return (
     <>
       <WaHeader
+        salonId={membership.salonId}
         active="/partner/dashboard/whatsapp"
         live={status.live}
         text="Send offers to a group of clients and let Sanwaro send booking confirmations, reminders and receipts on WhatsApp."

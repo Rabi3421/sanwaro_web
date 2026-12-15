@@ -16,6 +16,7 @@ export default async function TemplatesPage() {
   return (
     <>
       <WaHeader
+        salonId={membership.salonId}
         active="/partner/dashboard/whatsapp/templates"
         live={live}
         text="WhatsApp only lets businesses start a chat with a message Meta has approved. Write yours here and send it for review; it usually takes a few minutes to a day."

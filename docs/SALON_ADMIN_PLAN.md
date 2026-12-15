@@ -172,9 +172,29 @@ reports downloads, notifications, Sanwaro subscription, Hindi UI.
     `message_template_status_update`; (4) a scheduler calling `/api/whatsapp/dispatch` every
     5 minutes with `Authorization: Bearer $CRON_SECRET` (scheduled campaigns, reminders,
     expiry, win-back, and sending anything still queued).
-  - Not built: inbox / replying to clients, chatbot, recurring campaigns, media/buttons in
-    templates, per-salon numbers, billing salons for message costs, Meta's daily send limits
-    (a new number can reach 250 people a day until verified).
+  - Not built: chatbot, recurring campaigns, media/buttons in templates, per-salon numbers,
+    billing salons for message costs, Meta's daily send limits (a new number can reach 250
+    people a day until verified).
+- WhatsApp inbox (done 2026-12-15, migration 0025). Clients' messages come in by the webhook and
+  are stored in `wa_messages` (direction IN, status RECEIVED) next to what the salon sent;
+  `wa_threads` keeps one conversation per salon + number (unread, last message, done).
+  `src/server/inbox.ts`.
+  - Routing on the shared number: the salon whose message the client quoted, else the salon
+    last in touch with that number, else the salon where they last paid a bill. Numbers no
+    salon knows are logged and dropped.
+  - `/partner/dashboard/whatsapp/inbox`: Open / Unread / Done, search by name or number, chat
+    with day dividers, ticks (sent / delivered / read / failed), who replied, which campaign or
+    automatic message it was, photos / voice / video / files through
+    `/api/whatsapp/media/[id]` (owner only; anything not playable downloads). Refreshes every
+    8 s. Quick replies incl. the booking link. Opening a chat clears unread and sends Meta a
+    read receipt. Unread count on the Inbox tab.
+  - Meta's 24-hour rule: free text only within 24 h of the client's last message; otherwise
+    an approved template (own or "We miss you"), never to a client who sent STOP. Replies
+    and template sends are recorded as REPLY / CHAT_TEMPLATE; replies don't count in the
+    Overview cost (service messages are free).
+  - Client panel: "Message on WhatsApp" opens or starts the chat.
+  - Not built: staff/reception access to the inbox, assigning chats, sending photos, saved
+    replies per salon, booking from inside the chat, a sidebar badge.
 
 ## 4. Decisions
 - Decided 2026-12-15: one salon = one account, with the top-bar switcher (no shared multi-branch

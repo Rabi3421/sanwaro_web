@@ -491,7 +491,7 @@ export async function messageLog(
     from wa_messages m
     left join customers c on c.id = m.customer_id
     left join wa_campaigns cp on cp.id = m.campaign_id
-    where m.salon_id = ${salonId}
+    where m.salon_id = ${salonId} and m.direction = 'OUT'
       ${opts.campaignId ? sql`and m.campaign_id = ${opts.campaignId}` : sql``}
     order by m.created_at desc limit ${opts.limit ?? 50}`;
 }
@@ -512,10 +512,11 @@ export async function waOverview(salonId: string): Promise<WaOverview> {
         count(*) filter (where t.category = 'MARKETING' and m.status <> 'FAILED')::int as marketing,
         count(*) filter (where t.category = 'UTILITY' and m.status <> 'FAILED')::int as utility
       from wa_messages m left join wa_templates t on t.id = m.template_id
-      where m.salon_id = ${salonId} and m.created_at > now() - interval '30 days'`,
+      where m.salon_id = ${salonId} and m.direction = 'OUT' and m.kind <> 'REPLY'
+        and m.created_at > now() - interval '30 days'`,
     sql<{ kind: string; n: number }[]>`
       select kind, count(*)::int as n from wa_messages
-      where salon_id = ${salonId} and created_at > now() - interval '30 days'
+      where salon_id = ${salonId} and direction = 'OUT' and created_at > now() - interval '30 days'
       group by kind order by n desc`,
     sql<{ n: number }[]>`
       select count(*)::int as n from customers where salon_id = ${salonId} and wa_opted_out_at is not null`,

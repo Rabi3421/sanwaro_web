@@ -17,7 +17,7 @@ import { MOVE_LABEL } from '@/lib/loyalty';
 import { adjustPointsAction } from '../loyalty/actions';
 import { cn } from '@/lib/cn';
 import { setCustomerBlockedAction, updateCustomerAction } from './actions';
-import { setOptOutAction } from '../whatsapp/actions';
+import { openChatAction, setOptOutAction } from '../whatsapp/actions';
 import Toggle from '@/components/ui/Toggle';
 
 const MODE: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
@@ -533,6 +533,25 @@ function WhatsAppSection({
         }
         disabled={!canManage || pending || byReply}
       />
+      {canManage && (
+        <Button
+          size="sm"
+          variant="secondary"
+          icon="ChatBubbleOvalLeftEllipsisIcon"
+          className="mt-3"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              setError(null);
+              const res = await openChatAction(customerId);
+              if (!res.ok) return setError(res.error);
+              router.push(`/partner/dashboard/whatsapp/inbox?t=${res.id}`);
+            })
+          }
+        >
+          Message on WhatsApp
+        </Button>
+      )}
       {error && <p className="mt-2 text-sm font-medium text-danger-foreground">{error}</p>}
     </div>
   );
