@@ -25,7 +25,18 @@ take over a customer’s account by typing their mobile number.
 
 ## Phases
 1. Job titles, email + credential email, invite status / resend, activation for staff, staff
-   dashboard shell with Today, Bookings, Clients (+ notes), My pay, Profile. ← building now
-2. Front desk works fully from the staff dashboard: + Book / move / cancel, check-in, billing (POS).
+   dashboard shell with Today, Bookings, Clients (+ notes), My pay, Profile. Done 2026-12-15.
+2. Front desk works fully from the staff dashboard. Done 2026-12-15 (migration 0028):
+   - **Calendar** tab (`/staff/calendar`): the owner's calendar (day/week, + Book for phone
+     clients, move, check in to the queue, cancel, no-show), linking to staff pages.
+   - **Billing** tab (`/staff/billing`): the owner's POS (walk-in, settle a visit, counter sale,
+     packages and memberships, offers, points, split payments).
+   - **Prices**: unless the owner turns on “Team can change prices and give discounts” (Team
+     page), anyone but the owner bills at menu prices with no typed discount — checked on the
+     server in `createSale`, so the queue’s quick bill follows it too. Offers, promo codes,
+     plan benefits and points still apply; a booked visit is billed at its booked price;
+     typed-in items can be priced. Voiding a bill stays owner-only.
+   - Not yet: collecting a balance on an old bill from the staff dashboard, the bills list
+     for the desk, stylists booking their own clients.
 3. Time off (staff request, owner approves, no bookings on those days) and per-person working
    hours.

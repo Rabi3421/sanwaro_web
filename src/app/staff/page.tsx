@@ -4,6 +4,7 @@ import StylistQueue from '@/components/queue/StylistQueue';
 import { getQueueBoard } from '@/server/queue';
 import { staffBookings, staffMe, staffToday } from '@/server/staff-portal';
 import { istToday } from '@/lib/slots';
+import { sql } from '@/server/db';
 import { inr } from '@/lib/pay';
 import StaffShell from './StaffShell';
 import BookingList from './BookingList';
@@ -19,17 +20,21 @@ export default async function StaffHome({
   const { user, membership, memberships, viewer, frontDesk } = await requireStaff('/staff');
   const sp = await searchParams;
   const today = istToday();
-  const [board, me, bookings, stats] = await Promise.all([
+  const [board, me, bookings, stats, [rules]] = await Promise.all([
     getQueueBoard(membership.salonId),
     staffMe(viewer),
     staffBookings(viewer, today, 1),
     frontDesk ? null : staffToday(viewer, today),
+    sql<
+      { allowed: boolean }[]
+    >`select team_can_discount as allowed from salons where id = ${membership.salonId}`,
   ]);
   const title = me?.jobTitle ?? (frontDesk ? 'Front desk' : 'Stylist');
   const first = user.name?.split(' ')[0] ?? 'there';
 
   return (
     <StaffShell
+      frontDesk={frontDesk}
       salonName={membership.salonName}
       who={title}
       canSwitch={memberships.length > 1}
@@ -47,7 +52,12 @@ export default async function StaffHome({
 
       {frontDesk ? (
         <>
-          <QueueBoard board={board} salonName={membership.salonName} canReopen />
+          <QueueBoard
+            board={board}
+            salonName={membership.salonName}
+            canReopen
+            lockPrices={!rules?.allowed}
+          />
           <Card className="mt-6">
             <h2 className="font-display text-xl font-semibold text-foreground">Today’s bookings</h2>
             <BookingList rows={bookings} showStylist empty="No bookings today." />

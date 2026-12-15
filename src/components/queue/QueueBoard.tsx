@@ -35,12 +35,15 @@ export default function QueueBoard({
   board,
   salonName,
   canReopen,
+  lockPrices = false,
   canVoid = false,
   header,
 }: {
   board: Board;
   salonName: string;
   canReopen: boolean;
+  /** The team bills at menu prices unless the owner allows otherwise. */
+  lockPrices?: boolean;
   /** Owner only: cancel a paid bill. */
   canVoid?: boolean;
   header?: React.ReactNode;
@@ -361,6 +364,7 @@ export default function QueueBoard({
       )}
 
       <BillDialog
+        lockPrices={lockPrices}
         entry={billing}
         board={board}
         stylistName={billing ? nameOf(billing.staffId) : null}

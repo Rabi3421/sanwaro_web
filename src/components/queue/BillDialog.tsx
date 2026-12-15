@@ -37,12 +37,15 @@ export default function BillDialog({
   stylistName,
   onClose,
   onDone,
+  lockPrices = false,
 }: {
   entry: QueueEntry | null;
   board: QueueBoard;
   stylistName: string | null;
   onClose: () => void;
   onDone: () => void;
+  /** Menu prices only, no discount (the team, unless the owner allows). */
+  lockPrices?: boolean;
 }) {
   if (!entry) return null;
   // Remount per visit so the form starts from that visit's services.
@@ -52,6 +55,7 @@ export default function BillDialog({
       entry={entry}
       board={board}
       stylistName={stylistName}
+      lockPrices={lockPrices}
       onClose={onClose}
       onDone={onDone}
     />
@@ -64,12 +68,14 @@ function BillForm({
   stylistName,
   onClose,
   onDone,
+  lockPrices,
 }: {
   entry: QueueEntry;
   board: QueueBoard;
   stylistName: string | null;
   onClose: () => void;
   onDone: () => void;
+  lockPrices: boolean;
 }) {
   const [lines, setLines] = useState<BillLine[]>(entry.lines);
   const [discount, setDiscount] = useState('');
@@ -210,21 +216,27 @@ function BillForm({
               <span className="min-w-0 flex-1 truncate font-semibold text-foreground">
                 {l.name}
               </span>
-              <label className="flex items-center gap-1 text-sm text-muted-foreground">
-                ₹
-                <input
-                  aria-label={`Price for ${l.name}`}
-                  inputMode="numeric"
-                  value={Number.isFinite(l.price) ? l.price : ''}
-                  onChange={(e) => {
-                    const v = e.target.value.replace(/\D/g, '');
-                    setLines((all) =>
-                      all.map((x, j) => (j === i ? { ...x, price: v === '' ? NaN : Number(v) } : x))
-                    );
-                  }}
-                  className="h-9 w-20 rounded-lg border border-input bg-card px-2 text-right font-semibold text-foreground focus:border-primary focus:outline-none"
-                />
-              </label>
+              {lockPrices ? (
+                <span className="text-sm font-semibold text-foreground">{inr(l.price)}</span>
+              ) : (
+                <label className="flex items-center gap-1 text-sm text-muted-foreground">
+                  ₹
+                  <input
+                    aria-label={`Price for ${l.name}`}
+                    inputMode="numeric"
+                    value={Number.isFinite(l.price) ? l.price : ''}
+                    onChange={(e) => {
+                      const v = e.target.value.replace(/\D/g, '');
+                      setLines((all) =>
+                        all.map((x, j) =>
+                          j === i ? { ...x, price: v === '' ? NaN : Number(v) } : x
+                        )
+                      );
+                    }}
+                    className="h-9 w-20 rounded-lg border border-input bg-card px-2 text-right font-semibold text-foreground focus:border-primary focus:outline-none"
+                  />
+                </label>
+              )}
               <button
                 type="button"
                 aria-label={`Remove ${l.name}`}
@@ -266,20 +278,22 @@ function BillForm({
             <span>Subtotal</span>
             <span>{inr(subtotal)}</span>
           </div>
-          <div className="flex items-center justify-between text-muted-foreground">
-            <label htmlFor="bill-discount">Discount</label>
-            <span className="flex items-center gap-1">
-              − ₹
-              <input
-                id="bill-discount"
-                inputMode="numeric"
-                value={discount}
-                onChange={(e) => setDiscount(e.target.value.replace(/\D/g, ''))}
-                placeholder="0"
-                className="h-9 w-20 rounded-lg border border-input bg-card px-2 text-right text-foreground focus:border-primary focus:outline-none"
-              />
-            </span>
-          </div>
+          {!lockPrices && (
+            <div className="flex items-center justify-between text-muted-foreground">
+              <label htmlFor="bill-discount">Discount</label>
+              <span className="flex items-center gap-1">
+                − ₹
+                <input
+                  id="bill-discount"
+                  inputMode="numeric"
+                  value={discount}
+                  onChange={(e) => setDiscount(e.target.value.replace(/\D/g, ''))}
+                  placeholder="0"
+                  className="h-9 w-20 rounded-lg border border-input bg-card px-2 text-right text-foreground focus:border-primary focus:outline-none"
+                />
+              </span>
+            </div>
+          )}
           <div className="flex items-baseline justify-between border-t border-border pt-3">
             <span className="font-bold text-foreground">Total</span>
             <span className="font-display text-3xl font-semibold text-foreground">

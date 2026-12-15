@@ -33,6 +33,7 @@ export default async function StaffClientsPage({
 
   return (
     <StaffShell
+      frontDesk={frontDesk}
       salonName={membership.salonName}
       who={frontDesk ? 'Front desk' : 'Clients'}
       canSwitch={memberships.length > 1}

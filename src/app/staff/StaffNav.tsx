@@ -7,17 +7,19 @@ import { cn } from '@/lib/cn';
 
 const TABS = [
   { href: '/staff', label: 'Today', icon: 'SunIcon' },
-  { href: '/staff/bookings', label: 'Bookings', icon: 'CalendarDaysIcon' },
+  { href: '/staff/calendar', label: 'Calendar', icon: 'CalendarDaysIcon', desk: true },
+  { href: '/staff/billing', label: 'Billing', icon: 'ShoppingBagIcon', desk: true },
+  { href: '/staff/bookings', label: 'Bookings', icon: 'ListBulletIcon' },
   { href: '/staff/clients', label: 'Clients', icon: 'UsersIcon' },
   { href: '/staff/pay', label: 'My pay', icon: 'BanknotesIcon' },
   { href: '/staff/profile', label: 'Profile', icon: 'UserCircleIcon' },
 ];
 
-export default function StaffNav() {
+export default function StaffNav({ frontDesk }: { frontDesk: boolean }) {
   const path = usePathname();
   return (
     <nav aria-label="Staff" className="flex gap-1 overflow-x-auto">
-      {TABS.map((t) => {
+      {TABS.filter((t) => frontDesk || !t.desk).map((t) => {
         const active = t.href === '/staff' ? path === '/staff' : path.startsWith(t.href);
         return (
           <Link

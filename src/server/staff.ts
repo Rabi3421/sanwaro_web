@@ -415,3 +415,17 @@ function toFieldErrors(err: z.ZodError) {
   for (const i of err.issues) out[i.path.join('.') || '_'] ??= i.message;
   return out;
 }
+
+/** Whether the team (not just the owner) may change prices and give discounts at billing. */
+export async function setTeamCanDiscount(salonId: string, actorId: string, on: boolean) {
+  await sql`update salons set team_can_discount = ${on}, updated_at = now() where id = ${salonId}`;
+  await audit({
+    actorId,
+    action: 'salon.team_discounts',
+    targetType: 'salon',
+    targetId: salonId,
+    salonId,
+    meta: { on },
+  });
+  return { ok: true as const };
+}

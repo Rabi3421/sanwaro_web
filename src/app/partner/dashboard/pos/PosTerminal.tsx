@@ -1,7 +1,15 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import QRCode from 'qrcode';
 import Icon from '@/components/ui/AppIcon';
 import { whatsappLink } from '@/components/queue/share';
@@ -164,7 +172,30 @@ const MODE_TILES: { value: PosMode | 'BOOK'; label: string; icon: string; text: 
   { value: 'BOOK', label: 'Book & collect', icon: 'CalendarDaysIcon', text: 'Coming soon' },
 ];
 
-export default function PosTerminal({ data, readOnly }: { data: PosData; readOnly: boolean }) {
+/** What this person may do at the till: the front desk bills at menu prices by default. */
+const PosRules = createContext({ lockPrices: false, ownerLinks: true });
+
+export default function PosTerminal({
+  data,
+  readOnly,
+  lockPrices = false,
+  ownerLinks = true,
+}: {
+  data: PosData;
+  readOnly: boolean;
+  /** Prices and typed discounts can't be changed (front desk, unless the owner allows). */
+  lockPrices?: boolean;
+  /** Show links to the owner's catalog pages. */
+  ownerLinks?: boolean;
+}) {
+  return (
+    <PosRules.Provider value={{ lockPrices, ownerLinks }}>
+      <PosTerminalInner data={data} readOnly={readOnly} />
+    </PosRules.Provider>
+  );
+}
+
+function PosTerminalInner({ data, readOnly }: { data: PosData; readOnly: boolean }) {
   const router = useRouter();
   const gstRate = data.salon.gstEnabled ? data.salon.gstRate : 0;
 
@@ -1289,6 +1320,7 @@ function ProductGrid({
   disabled: boolean;
   onPick: (id: string) => void;
 }) {
+  const rules = useContext(PosRules);
   const term = q.trim().toLowerCase();
   const shown = products.filter(
     (p) =>
@@ -1300,14 +1332,21 @@ function ProductGrid({
   if (!products.length)
     return (
       <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-        No products to sell yet. Add them under{' '}
-        <a
-          href="/partner/dashboard/products"
-          className="font-semibold text-primary hover:underline"
-        >
-          Catalog → Products
-        </a>
-        , or use “Other item”.
+        No products to sell yet.{' '}
+        {rules.ownerLinks ? (
+          <>
+            Add them under{' '}
+            <a
+              href="/partner/dashboard/products"
+              className="font-semibold text-primary hover:underline"
+            >
+              Catalog → Products
+            </a>
+            , or use “Other item”.
+          </>
+        ) : (
+          'Use “Other item”, or ask the owner to add products.'
+        )}
       </p>
     );
   return (
@@ -1407,19 +1446,27 @@ function PlanGrid({
   disabled: boolean;
   onPick: (id: string) => void;
 }) {
+  const rules = useContext(PosRules);
   const shown = plans.filter((p) => p.kind === kind);
   const word = kind === 'PACKAGE' ? 'packages' : 'memberships';
   if (!shown.length)
     return (
       <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-        No {word} yet. Create them under{' '}
-        <a
-          href={`/partner/dashboard/${word}`}
-          className="font-semibold text-primary hover:underline"
-        >
-          Catalog → {kind === 'PACKAGE' ? 'Packages' : 'Memberships'}
-        </a>
-        .
+        No {word} yet.{' '}
+        {rules.ownerLinks ? (
+          <>
+            Create them under{' '}
+            <a
+              href={`/partner/dashboard/${word}`}
+              className="font-semibold text-primary hover:underline"
+            >
+              Catalog → {kind === 'PACKAGE' ? 'Packages' : 'Memberships'}
+            </a>
+            .
+          </>
+        ) : (
+          'The owner can add them.'
+        )}
       </p>
     );
   return (
@@ -1710,6 +1757,9 @@ function CartRow({
   onChange: (patch: Partial<CartLine>) => void;
   onRemove: () => void;
 }) {
+  const rules = useContext(PosRules);
+  // Typed-in items (not from the product list) can always be priced.
+  const locked = rules.lockPrices && !(line.kind === 'ITEM' && !line.productId);
   const gross = line.qty * line.unitPrice;
   const total = gross - discount;
   const session = line.use === 'SESSION';
@@ -1801,14 +1851,30 @@ function CartRow({
             </button>
           </div>
         )}
-        <LabeledMoney
-          label="Price"
-          value={String(line.unitPrice)}
-          onChange={(v) => onChange({ unitPrice: toInt(v) })}
-        />
+        {locked ? (
+          <p
+            className="flex h-9 items-center rounded-lg bg-card px-2 text-sm font-semibold text-foreground"
+            title="Menu price"
+          >
+            {inr(line.unitPrice)}
+          </p>
+        ) : (
+          <LabeledMoney
+            label="Price"
+            value={String(line.unitPrice)}
+            onChange={(v) => onChange({ unitPrice: toInt(v) })}
+          />
+        )}
         {session ? (
           <p className="flex h-9 items-center justify-center rounded-lg bg-success-soft px-2 text-xs font-bold text-success-foreground">
             Prepaid
+          </p>
+        ) : rules.lockPrices ? (
+          <p
+            className="flex h-9 items-center justify-center rounded-lg px-2 text-xs text-muted-foreground"
+            title="Only the owner can give a discount"
+          >
+            {discount ? `−${inr(discount)}` : 'No disc'}
           </p>
         ) : (
           <LabeledMoney

@@ -10,12 +10,15 @@ export default function StaffShell({
   who,
   canSwitch,
   wide,
+  frontDesk = false,
   children,
 }: {
   salonName: string;
   who: string;
   canSwitch: boolean;
   wide?: boolean;
+  /** Front desk gets Calendar and Billing tabs. */
+  frontDesk?: boolean;
   children: React.ReactNode;
 }) {
   const width = wide ? 'max-w-6xl' : 'max-w-3xl';
@@ -44,7 +47,7 @@ export default function StaffShell({
           </div>
         </div>
         <div className={cn('mx-auto px-3', width)}>
-          <StaffNav />
+          <StaffNav frontDesk={frontDesk} />
         </div>
       </header>
       <main className={cn('mx-auto px-5 py-6 md:py-8', width)}>

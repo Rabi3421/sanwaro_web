@@ -1,7 +1,16 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import Link from 'next/link';
+import { OWNER_CALENDAR_PATHS, type CalendarPaths } from './paths';
 import { useRouter } from 'next/navigation';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -127,7 +136,22 @@ export interface BookDraft {
   staffId: string | null;
 }
 
-export default function CalendarBoard({
+const PathsContext = createContext<CalendarPaths>(OWNER_CALENDAR_PATHS);
+
+export default function CalendarBoard(
+  props: React.ComponentProps<typeof CalendarBoardInner> & {
+    paths?: CalendarPaths;
+  }
+) {
+  const { paths, ...rest } = props;
+  return (
+    <PathsContext.Provider value={paths ?? OWNER_CALENDAR_PATHS}>
+      <CalendarBoardInner {...rest} />
+    </PathsContext.Provider>
+  );
+}
+
+function CalendarBoardInner({
   view,
   date,
   today,
@@ -149,6 +173,7 @@ export default function CalendarBoard({
   readOnly: boolean;
   openBook: boolean;
 }) {
+  const paths = useContext(PathsContext);
   const [draft, setDraft] = useState<BookDraft | null>(
     openBook && !readOnly
       ? { date: date < today ? today : date, minutes: null, staffId: stylistFilter }
@@ -248,11 +273,18 @@ export default function CalendarBoard({
       {columns.length === 0 ? (
         <Card className="mt-6">
           <p className="text-sm text-muted-foreground">
-            No stylists are taking customers yet. Add stylists on the{' '}
-            <Link href="/partner/dashboard/staff" className="font-semibold text-primary">
-              Staff
-            </Link>{' '}
-            page.
+            No stylists are taking customers yet.{' '}
+            {paths.team ? (
+              <>
+                Add stylists on the{' '}
+                <Link href={paths.team} className="font-semibold text-primary">
+                  Staff
+                </Link>{' '}
+                page.
+              </>
+            ) : (
+              'Ask the owner to add them.'
+            )}
           </p>
         </Card>
       ) : (
@@ -272,10 +304,7 @@ export default function CalendarBoard({
                     )}
                   >
                     {view === 'week' ? (
-                      <Link
-                        href={`/partner/dashboard/calendar?date=${c.date}`}
-                        className="hover:underline"
-                      >
+                      <Link href={`${paths.calendar}?date=${c.date}`} className="hover:underline">
                         {c.label}
                       </Link>
                     ) : (
@@ -545,6 +574,7 @@ function BookDialog({
   menu: BookMenu;
   onClose: () => void;
 }) {
+  const paths = useContext(PathsContext);
   const router = useRouter();
   const [client, setClient] = useState<Client | null>(null);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
@@ -587,7 +617,7 @@ function BookDialog({
       });
       if (!res.ok) return setError(res.error);
       onClose();
-      router.push(`/partner/dashboard/calendar?date=${date}`);
+      router.push(`${paths.calendar}?date=${date}`);
       router.refresh();
     });
 
@@ -930,6 +960,7 @@ function VisitDrawer({
   readOnly: boolean;
   onClose: () => void;
 }) {
+  const paths = useContext(PathsContext);
   const router = useRouter();
   const [mode, setMode] = useState<'view' | 'move' | 'cancel'>('view');
   const [notify, setNotify] = useState(true);
@@ -1022,12 +1053,14 @@ function VisitDrawer({
             </>
           )}
         </dl>
-        <Link
-          href={`/partner/dashboard/customers?id=${v.customerId}`}
-          className="inline-flex items-center gap-1 font-semibold text-primary"
-        >
-          Client history <Icon name="ArrowRightIcon" size={14} />
-        </Link>
+        {paths.clientPrefix && (
+          <Link
+            href={`${paths.clientPrefix}${v.customerId}`}
+            className="inline-flex items-center gap-1 font-semibold text-primary"
+          >
+            Client history <Icon name="ArrowRightIcon" size={14} />
+          </Link>
+        )}
 
         {done && (
           <p className="rounded-xl bg-success-soft px-4 py-3 font-medium text-success-foreground">
@@ -1191,17 +1224,12 @@ function VisitDrawer({
         )}
 
         {(v.status === 'WAITING' || v.status === 'IN_SERVICE') && (
-          <Button
-            href="/partner/dashboard/queue"
-            variant="secondary"
-            fullWidth
-            icon="QueueListIcon"
-          >
+          <Button href={paths.queue} variant="secondary" fullWidth icon="QueueListIcon">
             Open the queue
           </Button>
         )}
         {v.status === 'COMPLETED' && v.billTotal === null && !readOnly && (
-          <Button href="/partner/dashboard/pos" fullWidth icon="ShoppingBagIcon">
+          <Button href={paths.pos} fullWidth icon="ShoppingBagIcon">
             Bill at the POS (Settle visit)
           </Button>
         )}

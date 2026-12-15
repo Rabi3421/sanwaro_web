@@ -21,6 +21,7 @@ import {
   removeStaffAction,
   resetPinAction,
   sendInviteAction,
+  setTeamDiscountAction,
   updateStaffAction,
 } from './actions';
 
@@ -81,10 +82,13 @@ const roleLabel = (r: Role) => ACCESS[r].label;
 export default function StaffManager({
   salonName,
   staff,
+  teamCanDiscount,
 }: {
   salonName: string;
   staff: StaffRow[];
+  teamCanDiscount: boolean;
 }) {
+  const [canDiscount, setCanDiscount] = useState(teamCanDiscount);
   const [editing, setEditing] = useState<StaffRow | 'new' | null>(null);
   const [removing, setRemoving] = useState<StaffRow | null>(null);
   const [creds, setCreds] = useState<Credentials | null>(null);
@@ -224,6 +228,21 @@ export default function StaffManager({
           </div>
         ))}
       </div>
+
+      <Card className="mt-6">
+        <Toggle
+          checked={canDiscount}
+          onChange={(on) => {
+            setCanDiscount(on);
+            start(async () => {
+              const res = await setTeamDiscountAction(on);
+              if (!res.ok) setCanDiscount(!on);
+            });
+          }}
+          label="Team can change prices and give discounts"
+          description="Off: the front desk and stylists bill at your menu prices (offers, promo codes, packages and points still apply). Only you can change a price or type a discount."
+        />
+      </Card>
 
       {past.length > 0 && (
         <div className="mt-8">

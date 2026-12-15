@@ -104,6 +104,66 @@ export type SaleResult =
 
 class SaleError extends Error {}
 
+/**
+ * Front desk and stylists bill at the menu's prices: unless the owner allows it, they can't
+ * change a price or type a discount. Plans, offers, promo codes and points still apply (the
+ * server works those out). A visit is billed at the price it was booked at; typed-in items
+ * (not from the product list) can have any price.
+ */
+async function teamPriceProblem(
+  salonId: string,
+  actorId: string,
+  d: z.infer<typeof saleInput>
+): Promise<string | null> {
+  const [who] = await sql<{ role: string; allowed: boolean }[]>`
+    select m.role::text as role, s.team_can_discount as allowed
+    from salon_members m join salons s on s.id = m.salon_id
+    where m.salon_id = ${salonId} and m.user_id = ${actorId} and m.removed_at is null`;
+  if (!who || who.role === 'OWNER' || who.allowed) return null;
+
+  for (const l of d.lines) {
+    // A member discount is worked out on the server from the plan; anything typed is extra.
+    if (l.use === 'DISCOUNT') l.discount = 0;
+    else if (l.discount > 0)
+      return 'Only the owner can give a discount. Use an offer or promo code instead.';
+  }
+  const ids = (k: 'serviceId' | 'productId' | 'packageId') =>
+    [...new Set(d.lines.map((l) => l[k]).filter(Boolean))] as string[];
+  const [services, products, plans, booked] = await Promise.all([
+    sql<
+      { id: string; price: number }[]
+    >`select id, price from services where salon_id = ${salonId} and id = any(${ids('serviceId')}::uuid[])`,
+    sql<
+      { id: string; price: number }[]
+    >`select id, price from products where salon_id = ${salonId} and id = any(${ids('productId')}::uuid[])`,
+    sql<
+      { id: string; price: number }[]
+    >`select id, price from packages where salon_id = ${salonId} and id = any(${ids('packageId')}::uuid[])`,
+    d.appointmentId
+      ? sql<
+          { id: string; price: number }[]
+        >`select x.service_id as id, x.price from appointment_services x
+          join appointments a on a.id = x.appointment_id
+          where x.appointment_id = ${d.appointmentId} and a.salon_id = ${salonId}`
+      : Promise.resolve([] as { id: string; price: number }[]),
+  ]);
+  const priceOf = (rows: { id: string; price: number }[], id?: string) =>
+    rows.filter((r) => r.id === id).map((r) => r.price);
+  for (const l of d.lines) {
+    const allowed =
+      l.kind === 'SERVICE'
+        ? [...priceOf(services, l.serviceId), ...priceOf(booked, l.serviceId)]
+        : l.kind === 'PACKAGE'
+          ? priceOf(plans, l.packageId)
+          : l.productId
+            ? priceOf(products, l.productId)
+            : null; // a typed-in item
+    if (allowed && !allowed.includes(l.unitPrice))
+      return `${l.name ?? 'This item'} is ₹${allowed[0] ?? '—'} on the menu. Only the owner can change prices.`;
+  }
+  return null;
+}
+
 export async function createSale(
   salonId: string,
   actorId: string,
@@ -138,6 +198,9 @@ export async function createSale(
     if (l.discount > l.qty * l.unitPrice)
       return { ok: false, error: 'A discount can’t be more than the line’s price.' };
   }
+
+  const teamProblem = await teamPriceProblem(salonId, actorId, d);
+  if (teamProblem) return { ok: false, error: teamProblem };
 
   let newPhone: string | null = null;
   if (d.customer.type === 'NEW' && d.customer.phone) {

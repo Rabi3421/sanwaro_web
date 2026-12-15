@@ -7,9 +7,15 @@ import { customerWallet, type Holding } from '@/server/packages';
 import { getLoyaltyRules, pointsBalance } from '@/server/loyalty';
 import { sql } from '@/server/db';
 
-/** The salon always comes from the signed-in owner, never from the browser. */
+/**
+ * The owner and the front desk bill (the front desk at menu prices, unless the owner allows
+ * otherwise: see createSale). The salon always comes from the signed-in member.
+ */
 async function owner() {
-  const { user, membership } = await requireMembership(['OWNER'], '/partner/dashboard/pos');
+  const { user, membership } = await requireMembership(
+    ['OWNER', 'RECEPTION'],
+    '/partner/dashboard/pos'
+  );
   return { userId: user.id, salonId: membership.salonId };
 }
 
@@ -20,6 +26,8 @@ function refresh() {
   revalidatePath('/partner/dashboard');
   revalidatePath('/partner/dashboard/packages');
   revalidatePath('/partner/dashboard/memberships');
+  revalidatePath('/staff');
+  revalidatePath('/staff/billing');
 }
 
 export async function createSaleAction(input: unknown) {

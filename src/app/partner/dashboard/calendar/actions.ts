@@ -14,9 +14,15 @@ import { searchCustomers, type CustomerHit } from '@/server/pos';
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 
-/** The salon always comes from the signed-in owner, never from the browser. */
+/**
+ * The owner and the front desk book, move, check in and cancel. The salon always comes from
+ * the signed-in member, never from the browser.
+ */
 async function owner() {
-  const { user, membership } = await requireMembership(['OWNER'], '/partner/dashboard/calendar');
+  const { user, membership } = await requireMembership(
+    ['OWNER', 'RECEPTION'],
+    '/partner/dashboard/calendar'
+  );
   return { salonId: membership.salonId, actorId: user.id };
 }
 
@@ -25,6 +31,9 @@ function refresh() {
   revalidatePath('/partner/dashboard/bookings');
   revalidatePath('/partner/dashboard/queue');
   revalidatePath('/partner/dashboard');
+  revalidatePath('/staff');
+  revalidatePath('/staff/calendar');
+  revalidatePath('/staff/bookings');
 }
 
 export async function slotsAction(

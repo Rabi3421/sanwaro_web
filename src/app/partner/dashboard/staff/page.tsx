@@ -1,17 +1,24 @@
 import { requireMembership } from '@/server/auth/roles';
 import { listStaff } from '@/server/staff';
 import { formatPhone } from '@/server/phone';
+import { sql } from '@/server/db';
 import StaffManager from './StaffManager';
 
 export const metadata = { title: 'Staff' };
 
 export default async function StaffPage() {
   const { membership } = await requireMembership(['OWNER'], '/partner/dashboard/staff');
-  const staff = await listStaff(membership.salonId);
+  const [staff, [rules]] = await Promise.all([
+    listStaff(membership.salonId),
+    sql<
+      { allowed: boolean }[]
+    >`select team_can_discount as allowed from salons where id = ${membership.salonId}`,
+  ]);
 
   return (
     <StaffManager
       salonName={membership.salonName}
+      teamCanDiscount={!!rules?.allowed}
       staff={staff.map((s) => ({
         userId: s.userId,
         name: s.name,

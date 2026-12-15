@@ -2,7 +2,14 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMembership } from '@/server/auth/roles';
-import { addStaff, inviteStaff, removeStaff, resetPin, updateStaff } from '@/server/staff';
+import {
+  addStaff,
+  inviteStaff,
+  removeStaff,
+  resetPin,
+  setTeamCanDiscount,
+  updateStaff,
+} from '@/server/staff';
 
 // The salon always comes from the signed-in owner's membership, never from the browser.
 async function owner() {
@@ -45,5 +52,13 @@ export async function sendInviteAction(userId: string, email: string) {
     return { status: 'BLOCKED' as const, message: 'Not found.' };
   const res = await inviteStaff(salonId, actorId, userId, String(email ?? ''), true);
   revalidatePath('/partner/dashboard/staff');
+  return res;
+}
+
+export async function setTeamDiscountAction(on: boolean) {
+  const { salonId, actorId } = await owner();
+  const res = await setTeamCanDiscount(salonId, actorId, on === true);
+  revalidatePath('/partner/dashboard/staff');
+  revalidatePath('/staff/billing');
   return res;
 }

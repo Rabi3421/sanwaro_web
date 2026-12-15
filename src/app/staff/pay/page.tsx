@@ -14,12 +14,17 @@ export default async function MyPayPage({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
-  const { user, membership, memberships } = await requireStaff('/staff/pay');
+  const { user, membership, memberships, frontDesk } = await requireStaff('/staff/pay');
   const month = parseMonth((await searchParams).month);
   const detail = await getStaffPay(membership.salonId, user.id, month);
 
   return (
-    <StaffShell salonName={membership.salonName} who="My pay" canSwitch={memberships.length > 1}>
+    <StaffShell
+      frontDesk={frontDesk}
+      salonName={membership.salonName}
+      who="My pay"
+      canSwitch={memberships.length > 1}
+    >
       <p className="mb-2 text-sm font-semibold uppercase tracking-wider text-primary">
         {membership.salonName}
       </p>

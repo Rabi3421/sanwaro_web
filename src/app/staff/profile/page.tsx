@@ -19,7 +19,12 @@ export default async function StaffProfilePage() {
       }).format(me.since)
     : '—';
   return (
-    <StaffShell salonName={membership.salonName} who="Profile" canSwitch={memberships.length > 1}>
+    <StaffShell
+      frontDesk={viewer.role === 'RECEPTION'}
+      salonName={membership.salonName}
+      who="Profile"
+      canSwitch={memberships.length > 1}
+    >
       <h1 className="font-display text-3xl font-semibold text-foreground">
         {user.name ?? 'Profile'}
       </h1>
