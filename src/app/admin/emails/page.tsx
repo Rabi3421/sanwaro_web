@@ -23,7 +23,6 @@ export default async function EmailsPage({
     listEmails(filter),
     id ? emailBody(id) : null,
   ]);
-  const providerName = { brevo: 'Brevo', resend: 'Resend' } as const;
 
   return (
     <>
@@ -39,21 +38,19 @@ export default async function EmailsPage({
             {stats.provider ? (
               <p>
                 <Badge tone="success" dot>
-                  {providerName[stats.provider]}
+                  Connected
                 </Badge>{' '}
-                <span className="font-semibold text-foreground">
-                  {stats.from ?? 'EMAIL_FROM is not set'}
-                </span>
+                <span className="font-semibold text-foreground">{stats.from}</span>{' '}
+                <span className="text-muted-foreground">through {stats.host}</span>
               </p>
             ) : (
               <div className="rounded-xl bg-warning-soft px-4 py-3 text-warning-foreground">
-                <p className="font-semibold">No email provider is set up.</p>
+                <p className="font-semibold">Email isn’t set up yet.</p>
                 <p className="mt-1">
-                  Emails are printed to the server log instead. To send from your own address, add
-                  to the environment: <code>BREVO_API_KEY</code> and{' '}
-                  <code>EMAIL_FROM=&quot;Sanwaro &lt;you@yourmail.com&gt;&quot;</code> (confirm that
-                  address under Senders in Brevo). Or <code>RESEND_API_KEY</code> with a verified
-                  domain.
+                  Emails are printed to the server log instead. Sanwaro sends email itself through
+                  your own mailbox: add <code>SMTP_HOST</code>, <code>SMTP_PORT</code>,{' '}
+                  <code>SMTP_USER</code> and <code>SMTP_PASS</code> to the environment (for Gmail:
+                  smtp.gmail.com, 465, your address and an app password).
                 </p>
               </div>
             )}

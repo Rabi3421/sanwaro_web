@@ -44,7 +44,7 @@ export async function emailStats() {
            count(*) filter (where status = 'LOGGED')::int as logged
     from email_log where created_at > now() - interval '7 days'`;
   const p = emailProvider();
-  return { ...r, provider: p.name, from: p.from };
+  return { ...r, provider: p.name, from: p.from, host: p.host };
 }
 
 /** Has the owner of an approved application set a password / signed in yet? */

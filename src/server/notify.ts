@@ -1,16 +1,14 @@
 import 'server-only';
 import { sql } from './db';
+import { smtpConfig, smtpSend } from './smtp';
 
 /**
  * Outgoing SMS and email.
  *
- * Email goes out through the first provider that is set up:
- *   BREVO_API_KEY   Brevo (brevo.com). Can send from your own address, e.g. a Gmail, once you
- *                   confirm it under Senders; no domain needed.
- *   RESEND_API_KEY  Resend (resend.com). Needs a domain you own, verified in Resend.
- * EMAIL_FROM is the sender, e.g. "Sanwaro <hello@sanwaro.in>" (for Brevo: the confirmed
- * address). EMAIL_REPLY_TO is optional. Without a provider, emails are printed to the server
- * log (development) and kept in email_log as LOGGED.
+ * Email is sent by Sanwaro itself (./smtp.ts) through the mail server of an account you own,
+ * e.g. your Gmail: set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and EMAIL_FROM
+ * ("Sanwaro <you@gmail.com>"; defaults to SMTP_USER). EMAIL_REPLY_TO is optional.
+ * Without them, emails are printed to the server log (development) and kept as LOGGED.
  *
  * Every email is recorded in email_log. sendEmail never throws: a failed email must not undo
  * an approval or a sign-up; admins see it in the log and can resend.
@@ -57,11 +55,10 @@ export interface Email {
 
 export type EmailResult = { ok: true; status: 'SENT' | 'LOGGED' } | { ok: false; error: string };
 
-export function emailProvider(): { name: 'brevo' | 'resend' | null; from: string | null } {
-  const from = process.env.EMAIL_FROM?.trim() || null;
-  if (process.env.BREVO_API_KEY) return { name: 'brevo', from };
-  if (process.env.RESEND_API_KEY) return { name: 'resend', from };
-  return { name: null, from };
+export function emailProvider(): { name: 'smtp' | null; from: string | null; host: string | null } {
+  const c = smtpConfig();
+  const from = process.env.EMAIL_FROM?.trim() || (c ? `Sanwaro <${c.user}>` : null);
+  return { name: c ? 'smtp' : null, from, host: c?.host ?? null };
 }
 
 /** "Sanwaro <hello@x.in>" → { name: 'Sanwaro', email: 'hello@x.in' } */
@@ -71,57 +68,21 @@ export function parseAddress(v: string): { name?: string; email: string } {
 }
 
 async function deliver(e: Email, html: string | undefined) {
+  const c = smtpConfig();
+  if (!c) return { provider: null, id: null };
   const p = emailProvider();
-  if (!p.name) return { provider: null, id: null };
-  const from = p.from ?? (p.name === 'resend' ? 'Sanwaro <onboarding@resend.dev>' : null);
-  if (!from) throw new Error('Set EMAIL_FROM to the address you send from.');
-  const replyTo = process.env.EMAIL_REPLY_TO?.trim() || undefined;
-  let res: Response;
-  if (p.name === 'brevo') {
-    res = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        'api-key': process.env.BREVO_API_KEY!,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        sender: parseAddress(from),
-        to: [{ email: e.to }],
-        replyTo: replyTo ? parseAddress(replyTo) : undefined,
-        subject: e.subject,
-        textContent: e.text,
-        htmlContent: html,
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-  } else {
-    res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [e.to],
-        reply_to: replyTo,
-        subject: e.subject,
-        text: e.text,
-        html,
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-  }
-  const body = (await res.json().catch(() => ({}))) as {
-    id?: string;
-    messageId?: string;
-    message?: string;
-    error?: string;
-  };
-  if (!res.ok)
-    throw new Error(`${p.name} ${res.status}: ${body.message ?? body.error ?? res.statusText}`);
-  return { provider: p.name, id: body.messageId ?? body.id ?? null };
+  const id = await smtpSend(
+    {
+      from: parseAddress(p.from!),
+      to: e.to,
+      replyTo: process.env.EMAIL_REPLY_TO?.trim() || undefined,
+      subject: e.subject,
+      text: e.text,
+      html,
+    },
+    c
+  );
+  return { provider: `smtp:${c.host}`, id };
 }
 
 export async function sendEmail(e: Email): Promise<EmailResult> {
@@ -139,7 +100,7 @@ export async function sendEmail(e: Email): Promise<EmailResult> {
       providerId = r.id;
     } else if (isProd()) {
       status = 'FAILED';
-      error = 'No email provider is set up (BREVO_API_KEY or RESEND_API_KEY).';
+      error = 'Email isn’t set up (SMTP_HOST, SMTP_USER, SMTP_PASS).';
     } else logBox('EMAIL', e.to, `Subject: ${e.subject}\n\n${e.text}`);
   } catch (err) {
     status = 'FAILED';

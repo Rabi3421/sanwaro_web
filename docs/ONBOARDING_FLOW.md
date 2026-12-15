@@ -25,19 +25,36 @@
 
 ## Email setup (`/admin/emails` shows what's set up and sends a test)
 
-Without a provider, emails are printed to the server log and marked "Not sent (dev)".
+Sanwaro sends email itself (`src/server/smtp.ts`, no outside service or package): it signs in
+to a mailbox you own and hands each message to that mailbox's server, so owners get it from
+your address. Without settings, emails are printed to the server log ("Not sent (dev)").
 
-- **Send from your own address (e.g. Gmail), no domain needed — Brevo**: create a free
-  account at brevo.com → Senders, domains & IPs → add and confirm your address → SMTP & API →
-  create an API key. Then set
-  `BREVO_API_KEY=…` and `EMAIL_FROM="Sanwaro <you@gmail.com>"`.
-  Note: mail "from" a gmail.com address sent by another service can land in spam; a domain of
-  your own (e.g. hello@sanwaro.in, verified in Brevo or Resend) delivers best.
-- **Your own domain — Resend**: verify the domain at resend.com, then `RESEND_API_KEY=…` and
-  `EMAIL_FROM="Sanwaro <hello@yourdomain>"`.
-- Optional: `EMAIL_REPLY_TO` (where owners' replies go), `ADMIN_ALERT_EMAIL` (comma-separated
-  extra addresses for new-application alerts), `APP_URL` (the site address used in links —
-  must be the real https address in production).
+**With your Gmail**
+1. Google Account → Security → turn on **2-Step Verification** (needed for app passwords).
+2. Google Account → search **App passwords** → create one named "Sanwaro" → copy the
+   16 letters.
+3. In `.env.local` (and later in the hosting settings):
+   ```
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=465
+   SMTP_USER=you@gmail.com
+   SMTP_PASS=abcd efgh ijkl mnop
+   EMAIL_FROM="Sanwaro <you@gmail.com>"
+   ```
+   `EMAIL_FROM` must be the same Gmail address (or an alias set up in Gmail).
+4. Open `/admin/emails` → **Send test**.
+
+Gmail allows about 500 emails a day from one account, plenty for onboarding. Other mailboxes
+work the same way: Zoho `smtp.zoho.in` 465, Outlook `smtp.office365.com` 587, or your domain's
+mail host. Port 465 is encrypted from the start; 587 upgrades with STARTTLS; a server that
+offers neither is refused.
+
+Optional: `EMAIL_REPLY_TO` (where owners' replies go), `ADMIN_ALERT_EMAIL` (comma-separated
+extra addresses for new-application alerts), `APP_URL` (the site address used in links — must
+be the real https address in production).
+
+If a send fails, `/admin/emails` shows the mail server's own words, e.g. "535 Username and
+Password not accepted" = wrong app password or 2-Step Verification off.
 
 Every email is kept in `email_log` (migration 0026); in production one-time links are hidden in
 the stored copy. SMS still prints to the log until an Indian DLT provider (e.g. MSG91) is wired
