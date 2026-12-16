@@ -1,10 +1,21 @@
+import Link from 'next/link';
 import Card, { CardHeader } from '@/components/ui/Card';
 import Icon from '@/components/ui/AppIcon';
 import TrialCard from '@/components/plan/TrialCard';
 import { requireMembership } from '@/server/auth/roles';
 import { getSalonPlan, subscriptionHistory } from '@/server/subscription';
-import { FEATURES, GRACE_DAYS, PLANS, TRIAL_DAYS, type PlanKey } from '@/lib/plans';
-import { cn } from '@/lib/cn';
+import { paymentsEnabled, paymentsLive, planPayments } from '@/server/plan-payments';
+import {
+  FEATURES,
+  GRACE_DAYS,
+  PLANS,
+  TRIAL_DAYS,
+  nextTerm,
+  type BillingCycle,
+  type PlanKey,
+  type TermQuote,
+} from '@/lib/plans';
+import PlanChooser from './PlanChooser';
 
 export const metadata = { title: 'Plan & billing' };
 
@@ -47,12 +58,19 @@ const cell = (v: string | boolean) =>
 
 export default async function PlanPage() {
   const { membership } = await requireMembership(['OWNER'], '/partner/dashboard/plan');
-  const [s, history] = await Promise.all([
+  const [s, history, payments] = await Promise.all([
     getSalonPlan(membership.salonId),
     subscriptionHistory(membership.salonId),
+    planPayments(membership.salonId),
   ]);
   const current: PlanKey | null = s.paidPlan;
   const rows = FEATURES;
+  const now = Date.now();
+  const quote = (k: PlanKey) =>
+    Object.fromEntries(
+      (['MONTHLY', 'YEARLY'] as BillingCycle[]).map((c) => [c, nextTerm(s.row, k, c, now)])
+    ) as Record<BillingCycle, TermQuote>;
+  const quotes = { BASIC: quote('BASIC'), PRO: quote('PRO') };
 
   return (
     <>
@@ -70,96 +88,15 @@ export default async function PlanPage() {
         <TrialCard s={s} />
       </div>
 
-      <h2 className="mt-10 font-display text-2xl font-semibold text-foreground">
-        Choose your plan
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Online payment is coming soon. Until then{' '}
-        {s.state === 'TRIAL'
-          ? 'your trial includes every Pro feature.'
-          : 'Sanwaro will contact you.'}
-      </p>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        {(['BASIC', 'PRO'] as PlanKey[]).map((k) => {
-          const p = PLANS[k];
-          const mine = current === k;
-          const saving = p.monthly * 12 - p.yearly;
-          return (
-            <Card
-              key={k}
-              className={cn(
-                'flex flex-col gap-4',
-                k === 'PRO' && 'border-primary',
-                mine && 'ring-2 ring-primary'
-              )}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-display text-2xl font-semibold text-foreground">{p.name}</p>
-                  <p className="text-sm text-muted-foreground">{p.tagline}</p>
-                </div>
-                {mine ? (
-                  <span className="rounded-full bg-success-soft px-3 py-1 text-xs font-bold text-success-foreground">
-                    Your plan
-                  </span>
-                ) : k === 'PRO' && s.state === 'TRIAL' ? (
-                  <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary-dark">
-                    On trial now
-                  </span>
-                ) : null}
-              </div>
-              <p>
-                <span className="font-display text-4xl font-semibold text-foreground">
-                  ₹{p.monthly}
-                </span>
-                <span className="text-muted-foreground"> / month</span>
-                <span className="block text-sm text-muted-foreground">
-                  or ₹{p.yearly.toLocaleString('en-IN')} a year (save ₹{saving}) · about ₹
-                  {(p.monthly / 30).toFixed(2)} a day
-                </span>
-              </p>
-              <ul className="space-y-1.5 text-sm text-foreground">
-                <li className="flex gap-2">
-                  <Icon
-                    name="CheckIcon"
-                    size={16}
-                    className="mt-0.5 shrink-0 text-success-foreground"
-                  />
-                  Bookings, walk-ins, queue, calendar and billing
-                </li>
-                <li className="flex gap-2">
-                  <Icon
-                    name="CheckIcon"
-                    size={16}
-                    className="mt-0.5 shrink-0 text-success-foreground"
-                  />
-                  {k === 'BASIC'
-                    ? `Up to ${p.maxStaff} service staff: barbers, stylists, beauticians`
-                    : `Up to ${p.maxStaff} staff of every kind, including front desk and managers`}
-                </li>
-                <li className="flex gap-2">
-                  <Icon
-                    name="CheckIcon"
-                    size={16}
-                    className="mt-0.5 shrink-0 text-success-foreground"
-                  />
-                  {p.historyDays
-                    ? `Reports and history for the last ${p.historyDays} days`
-                    : 'Reports and history for your whole time on Sanwaro'}
-                </li>
-              </ul>
-              <button
-                type="button"
-                disabled
-                className="mt-auto h-11 rounded-full border border-border text-sm font-bold text-muted-foreground"
-                title="Online payment is coming soon"
-              >
-                {mine ? 'Current plan' : `Choose ${p.name} · coming soon`}
-              </button>
-            </Card>
-          );
-        })}
-      </div>
+      <PlanChooser
+        quotes={quotes}
+        current={s.state === 'EXPIRED' ? null : current}
+        state={s.state}
+        trialEndsAt={s.trialEndsAt}
+        enabled={paymentsEnabled()}
+        live={paymentsLive()}
+        salonName={membership.salonName}
+      />
 
       <Card className="mt-8" padding="none">
         <div className="px-5 py-4">
@@ -243,6 +180,65 @@ export default async function PlanPage() {
           )}
         </Card>
       </div>
+      <Card className="mt-8" padding="none">
+        <div className="px-5 py-4">
+          <CardHeader title="Payments" />
+        </div>
+        {payments.length === 0 ? (
+          <p className="px-5 pb-5 text-sm text-muted-foreground">
+            No payments yet. Receipts for your plan show up here.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="border-y border-border bg-muted text-left">
+                  <th className="px-5 py-2.5 font-semibold">Date</th>
+                  <th className="px-3 py-2.5 font-semibold">Plan</th>
+                  <th className="px-3 py-2.5 font-semibold">Covers</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Amount</th>
+                  <th className="px-5 py-2.5 text-right font-semibold">Receipt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {payments.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-5 py-2.5 text-foreground">{day(p.paidAt)}</td>
+                    <td className="px-3 py-2.5 text-foreground">
+                      {PLANS[p.plan].name} · {p.cycle === 'YEARLY' ? 'yearly' : 'monthly'}
+                      {!p.live && (
+                        <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning-foreground">
+                          Test
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-muted-foreground">
+                      {p.periodStart && p.periodEnd
+                        ? `${day(p.periodStart)} – ${day(p.periodEnd)}`
+                        : 'Being checked by Sanwaro'}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-semibold text-foreground">
+                      ₹{p.amount.toLocaleString('en-IN')}
+                    </td>
+                    <td className="px-5 py-2.5 text-right">
+                      {p.status === 'PAID' ? (
+                        <Link
+                          href={`/partner/plan-receipt/${p.id}`}
+                          className="font-semibold text-primary hover:underline"
+                        >
+                          {p.receiptNo}
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">Pending</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </>
   );
 }

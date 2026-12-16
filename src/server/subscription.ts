@@ -37,6 +37,8 @@ export async function startTrial(db: Db, salonId: string, actorId: string | null
 export interface SalonPlan extends SubStatus {
   pendingPlan: PlanKey | null;
   billingCycle: 'MONTHLY' | 'YEARLY' | null;
+  /** The stored row, for working out what a payment would buy (nextTerm). */
+  row: SubscriptionRow;
 }
 
 /** The salon’s plan right now. A salon without a record gets its trial on first look. */
@@ -50,7 +52,12 @@ export async function getSalonPlan(salonId: string, now = Date.now()): Promise<S
       SubscriptionRow[]
     >`select ${cols} from salon_subscriptions where salon_id = ${salonId}`;
   }
-  return { ...subStatus(row, now), pendingPlan: row.pendingPlan, billingCycle: row.billingCycle };
+  return {
+    ...subStatus(row, now),
+    pendingPlan: row.pendingPlan,
+    billingCycle: row.billingCycle,
+    row,
+  };
 }
 
 export interface SubEvent {

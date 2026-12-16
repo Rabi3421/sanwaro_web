@@ -208,3 +208,72 @@ export function statusLabel(s: SubStatus): { text: string; tone: 'ok' | 'warn' |
     return { text: `Payment due · ${days(s.graceDaysLeft)} to go`, tone: 'bad' };
   return { text: 'Plan expired', tone: 'bad' };
 }
+
+export type BillingCycle = 'MONTHLY' | 'YEARLY';
+export const TERM_DAYS: Record<BillingCycle, number> = { MONTHLY: 30, YEARLY: 365 };
+/** How far ahead a salon may pay. */
+const MAX_AHEAD_DAYS = 400;
+
+export const planPrice = (plan: PlanKey, cycle: BillingCycle) =>
+  cycle === 'YEARLY' ? PLANS[plan].yearly : PLANS[plan].monthly;
+
+export type TermQuote =
+  | {
+      ok: true;
+      plan: PlanKey;
+      cycle: BillingCycle;
+      amount: number;
+      /** When the paid term starts and ends (ISO). */
+      start: string;
+      end: string;
+      kind: 'PLAN_STARTED' | 'RENEWED';
+    }
+  | { ok: false; reason: string };
+
+const shortDate = (ms: number) =>
+  new Date(ms).toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+/**
+ * What paying for `plan` now would buy. Paying during the trial keeps the free days (the term
+ * starts when the trial ends); renewing adds to the end of the term already paid; paying in grace
+ * carries on from where the last term ended; after that it starts now. Changing to another plan
+ * while one is paid ahead comes with upgrades (phase 4).
+ */
+export function nextTerm(
+  s: SubscriptionRow,
+  plan: PlanKey,
+  cycle: BillingCycle,
+  now = Date.now()
+): TermQuote {
+  const st = subStatus(s, now);
+  const paidEnd = s.paidUntil ? t(s.paidUntil) : null;
+  if (paidEnd !== null && paidEnd > now && s.plan && s.plan !== plan)
+    return {
+      ok: false,
+      reason: `You’ve paid for ${PLANS[s.plan].name} until ${shortDate(paidEnd)}. Switching plans is coming soon.`,
+    };
+  const start =
+    st.state === 'TRIAL'
+      ? Math.max(t(s.trialEndsAt), paidEnd ?? 0)
+      : st.state === 'ACTIVE'
+        ? paidEnd!
+        : st.state === 'GRACE'
+          ? t(st.endsAt)
+          : now;
+  if (start - now > MAX_AHEAD_DAYS * DAY)
+    return { ok: false, reason: 'You’ve already paid more than a year ahead.' };
+  return {
+    ok: true,
+    plan,
+    cycle,
+    amount: planPrice(plan, cycle),
+    start: new Date(start).toISOString(),
+    end: new Date(start + TERM_DAYS[cycle] * DAY).toISOString(),
+    kind: s.plan === plan && st.state !== 'EXPIRED' ? 'RENEWED' : 'PLAN_STARTED',
+  };
+}

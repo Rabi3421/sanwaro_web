@@ -1,0 +1,335 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { sql } from './db';
+import { adminAlertRecipients, appUrl, sendEmail } from './notify';
+import { getSalonPlan, startTrial } from './subscription';
+import {
+  capturePayment,
+  checkoutSignatureOk,
+  createOrder,
+  fetchPayment,
+  razorpayConfig,
+  type RzpPayment,
+} from './razorpay';
+import {
+  PLANS,
+  PLAN_VERSION,
+  nextTerm,
+  type BillingCycle,
+  type PlanKey,
+  type SubscriptionRow,
+} from '@/lib/plans';
+
+/**
+ * Paying for a plan. startCheckout makes a Razorpay order; the owner pays in Razorpay's window;
+ * confirmCheckout (from the browser) or the webhook (from Razorpay) hands the payment to
+ * applyPayment, which checks it, extends the plan once and gives a receipt number.
+ */
+
+type Fail = { ok: false; error: string };
+const fail = (error: string): Fail => ({ ok: false, error });
+const isPlan = (v: unknown): v is PlanKey => v === 'BASIC' || v === 'PRO';
+const isCycle = (v: unknown): v is BillingCycle => v === 'MONTHLY' || v === 'YEARLY';
+const rzpId = (v: unknown, prefix: string): v is string =>
+  typeof v === 'string' && v.length <= 64 && new RegExp(`^${prefix}_[A-Za-z0-9]+$`).test(v);
+
+export const paymentsEnabled = () => razorpayConfig() !== null;
+export const paymentsLive = () => razorpayConfig()?.live === true;
+
+export interface CheckoutStart {
+  ok: true;
+  keyId: string;
+  orderId: string;
+  /** paise */
+  amount: number;
+  description: string;
+  prefill: { name?: string; email?: string; contact?: string };
+  live: boolean;
+}
+
+/** Makes an order for the plan the owner chose. The price always comes from PLANS. */
+export async function startCheckout(
+  salonId: string,
+  userId: string,
+  plan: unknown,
+  cycle: unknown
+): Promise<CheckoutStart | Fail> {
+  const c = razorpayConfig();
+  if (!c) return fail('Online payment isn’t switched on yet.');
+  if (!isPlan(plan) || !isCycle(cycle)) return fail('Choose a plan.');
+  const s = await getSalonPlan(salonId);
+  const q = nextTerm(s.row, plan, cycle);
+  if (!q.ok) return fail(q.reason);
+  const [{ n }] = await sql<{ n: number }[]>`
+    select count(*)::int as n from subscription_payments
+    where salon_id = ${salonId} and created_at > now() - interval '10 minutes'`;
+  if (n >= 10) return fail('Too many tries. Wait a few minutes and try again.');
+
+  const id = randomUUID();
+  let orderId: string;
+  try {
+    const order = await createOrder(q.amount * 100, id, { salon_id: salonId, plan, cycle });
+    orderId = order.id;
+  } catch (e) {
+    console.error('razorpay order failed', e);
+    return fail('Couldn’t reach Razorpay. Try again in a minute.');
+  }
+  await sql`
+    insert into subscription_payments (id, salon_id, plan, billing_cycle, amount, live, order_id,
+                                       plan_version, created_by)
+    values (${id}, ${salonId}, ${plan}, ${cycle}, ${q.amount}, ${c.live}, ${orderId},
+            ${PLAN_VERSION}, ${userId})`;
+  const [u] = await sql<{ name: string | null; email: string | null; phone: string | null }[]>`
+    select name, email, phone from users where id = ${userId}`;
+  return {
+    ok: true,
+    keyId: c.keyId,
+    orderId,
+    amount: q.amount * 100,
+    description: `${PLANS[plan].name} · ${cycle === 'YEARLY' ? '1 year' : '1 month'}`,
+    prefill: {
+      name: u?.name ?? undefined,
+      email: u?.email ?? undefined,
+      contact: u?.phone ?? undefined,
+    },
+    live: c.live,
+  };
+}
+
+export interface PaidResult {
+  ok: true;
+  /** already applied earlier (by the webhook or a double click) */
+  already: boolean;
+  status: 'PAID' | 'NEEDS_REVIEW';
+  paymentRowId: string;
+  plan: PlanKey;
+  periodEnd: string | null;
+}
+
+/** After Checkout's success callback: check the signature and the payment itself, then apply. */
+export async function confirmCheckout(
+  salonId: string,
+  input: { orderId?: unknown; paymentId?: unknown; signature?: unknown }
+): Promise<PaidResult | Fail> {
+  const { orderId, paymentId, signature } = input;
+  if (!rzpId(orderId, 'order') || !rzpId(paymentId, 'pay') || typeof signature !== 'string')
+    return fail('Payment details are missing.');
+  const [row] = await sql<{ id: string }[]>`
+    select id from subscription_payments where order_id = ${orderId} and salon_id = ${salonId}`;
+  if (!row) return fail('Payment not found.');
+  if (!checkoutSignatureOk(orderId, paymentId, signature))
+    return fail('We couldn’t verify this payment. If money was taken, it will be sorted out.');
+  let p: RzpPayment;
+  try {
+    p = await fetchPayment(paymentId);
+    if (p.order_id !== orderId) return fail('This payment belongs to another order.');
+    if (p.status === 'authorized') p = await capturePayment(p.id, p.amount);
+  } catch (e) {
+    console.error('razorpay payment check failed', e);
+    return fail('Paid, but we couldn’t confirm it with Razorpay yet. This page updates shortly.');
+  }
+  if (p.status !== 'captured')
+    return fail('The payment isn’t complete yet. This page updates once Razorpay confirms it.');
+  return applyPayment(orderId, p);
+}
+
+const day = (d: Date | string) =>
+  new Date(d).toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+interface PayRow {
+  id: string;
+  salonId: string;
+  plan: PlanKey;
+  cycle: BillingCycle;
+  amount: number;
+  status: string;
+  createdBy: string | null;
+  periodEnd: Date | null;
+}
+
+/**
+ * Applies a captured payment once. Safe to call again for the same order (browser and webhook
+ * both do): the row is locked and a paid row is returned as it is.
+ */
+export async function applyPayment(
+  orderId: string,
+  p: Pick<RzpPayment, 'id' | 'amount' | 'currency' | 'method'>
+): Promise<PaidResult | Fail> {
+  let review: { salonId: string; reason: string } | null = null;
+  const res = await sql.begin(async (tx): Promise<PaidResult | Fail> => {
+    const [row] = await tx<PayRow[]>`
+      select id, salon_id as "salonId", plan, billing_cycle as cycle, amount, status,
+             created_by as "createdBy", period_end as "periodEnd"
+      from subscription_payments where order_id = ${orderId} for update`;
+    if (!row) return fail('Payment not found.');
+    if (row.status === 'PAID' || row.status === 'NEEDS_REVIEW')
+      return {
+        ok: true,
+        already: true,
+        status: row.status,
+        paymentRowId: row.id,
+        plan: row.plan,
+        periodEnd: row.periodEnd ? new Date(row.periodEnd).toISOString() : null,
+      };
+    const needsReview = async (reason: string): Promise<PaidResult> => {
+      await tx`
+        update subscription_payments
+        set status = 'NEEDS_REVIEW', payment_id = ${p.id}, method = ${p.method ?? null},
+            failure_reason = ${reason.slice(0, 300)}, paid_at = now()
+        where id = ${row.id}`;
+      review = { salonId: row.salonId, reason };
+      return {
+        ok: true,
+        already: false,
+        status: 'NEEDS_REVIEW',
+        paymentRowId: row.id,
+        plan: row.plan,
+        periodEnd: null,
+      };
+    };
+    if (p.amount !== row.amount * 100 || (p.currency ?? 'INR') !== 'INR')
+      return needsReview(`Amount paid (${p.amount / 100} ${p.currency}) differs from the order.`);
+
+    let [sub] = await tx<SubscriptionRow[]>`
+      select trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt", plan,
+             billing_cycle as "billingCycle", paid_until as "paidUntil", pending_plan as "pendingPlan"
+      from salon_subscriptions where salon_id = ${row.salonId} for update`;
+    if (!sub) {
+      await startTrial(tx, row.salonId, null);
+      [sub] = await tx<SubscriptionRow[]>`
+        select trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt", plan,
+               billing_cycle as "billingCycle", paid_until as "paidUntil", pending_plan as "pendingPlan"
+        from salon_subscriptions where salon_id = ${row.salonId} for update`;
+    }
+    const q = nextTerm(sub, row.plan, row.cycle);
+    if (!q.ok) return needsReview(q.reason);
+
+    await tx`
+      update salon_subscriptions
+      set plan = ${row.plan}, billing_cycle = ${row.cycle}, paid_until = ${q.end},
+          pending_plan = null, updated_at = now()
+      where salon_id = ${row.salonId}`;
+    await tx`
+      insert into subscription_events (salon_id, kind, plan, amount, note, actor_id)
+      values (${row.salonId}, ${q.kind}, ${row.plan}, ${row.amount},
+              ${`Paid online${p.method ? ` (${p.method})` : ''} · ${row.cycle === 'YEARLY' ? 'yearly' : 'monthly'} · until ${day(q.end)}`},
+              ${row.createdBy})`;
+    // Receipt numbers run SW-2027-000001, 000002… per year, with no gaps: one at a time.
+    await tx`select pg_advisory_xact_lock(hashtext('sanwaro_plan_receipt'))`;
+    const [{ receiptNo }] = await tx<{ receiptNo: string }[]>`
+      with y as (select 'SW-' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY') || '-' as prefix)
+      select y.prefix || lpad((count(p.id) + 1)::text, 6, '0') as "receiptNo"
+      from y left join subscription_payments p on p.receipt_no like y.prefix || '%'
+      group by y.prefix`;
+    const [done] = await tx<{ periodEnd: Date }[]>`
+      update subscription_payments
+      set status = 'PAID', payment_id = ${p.id}, method = ${p.method ?? null}, paid_at = now(),
+          period_start = ${q.start}, period_end = ${q.end}, failure_reason = null,
+          receipt_no = ${receiptNo}
+      where id = ${row.id}
+      returning period_end as "periodEnd"`;
+    return {
+      ok: true,
+      already: false,
+      status: 'PAID',
+      paymentRowId: row.id,
+      plan: row.plan,
+      periodEnd: new Date(done.periodEnd).toISOString(),
+    };
+  });
+  if (review) await alertReview(orderId, p.id, review);
+  return res;
+}
+
+async function alertReview(
+  orderId: string,
+  paymentId: string,
+  r: { salonId: string; reason: string }
+) {
+  try {
+    const [salon] = await sql<{ name: string }[]>`select name from salons where id = ${r.salonId}`;
+    const text = `A plan payment needs a look.\n\nSalon: ${salon?.name ?? r.salonId}\nRazorpay order: ${orderId}\nPayment: ${paymentId}\nWhy: ${r.reason}\n\nThe money was received but the plan was not changed. Fix the plan or refund the payment in Razorpay.\n${appUrl(`/admin/salons/${r.salonId}`)}`;
+    for (const to of await adminAlertRecipients())
+      await sendEmail({
+        to,
+        subject: 'Sanwaro: a plan payment needs review',
+        text,
+        kind: 'PAYMENT_REVIEW',
+      });
+  } catch (e) {
+    console.error('payment review alert failed', e);
+  }
+}
+
+interface WebhookEvent {
+  event?: string;
+  payload?: { payment?: { entity?: RzpPayment } };
+}
+
+/** Razorpay's webhook, after its signature is checked. Unknown orders are ignored. */
+export async function handleRazorpayEvent(ev: WebhookEvent): Promise<string> {
+  const p = ev.payload?.payment?.entity;
+  if (!p?.order_id) return 'ignored';
+  const [row] = await sql<{ amount: number }[]>`
+    select amount from subscription_payments where order_id = ${p.order_id}`;
+  if (!row) return 'not ours';
+  if (ev.event === 'payment.failed') {
+    await sql`
+      update subscription_payments
+      set status = 'FAILED', failure_reason = ${(p.error_description ?? 'Payment failed').slice(0, 300)}
+      where order_id = ${p.order_id} and status = 'CREATED'`;
+    return 'failed';
+  }
+  if (ev.event === 'payment.authorized' && p.amount === row.amount * 100) {
+    const captured = await capturePayment(p.id, p.amount);
+    return (await applyPayment(p.order_id, captured)).ok ? 'captured' : 'error';
+  }
+  if (ev.event === 'payment.captured' || ev.event === 'order.paid') {
+    const r = await applyPayment(p.order_id, p);
+    return r.ok ? (r.already ? 'already' : 'applied') : 'error';
+  }
+  return 'ignored';
+}
+
+export interface PlanPayment {
+  id: string;
+  plan: PlanKey;
+  cycle: BillingCycle;
+  amount: number;
+  status: 'PAID' | 'NEEDS_REVIEW';
+  live: boolean;
+  receiptNo: string | null;
+  method: string | null;
+  paymentId: string | null;
+  orderId: string;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  paidAt: Date;
+}
+
+const payCols = sql`
+  id, plan, billing_cycle as cycle, amount, status, live, receipt_no as "receiptNo", method,
+  payment_id as "paymentId", order_id as "orderId", period_start as "periodStart",
+  period_end as "periodEnd", paid_at as "paidAt"`;
+
+/** Money received for the salon's plan, newest first. */
+export async function planPayments(salonId: string): Promise<PlanPayment[]> {
+  return sql<PlanPayment[]>`
+    select ${payCols} from subscription_payments
+    where salon_id = ${salonId} and status in ('PAID', 'NEEDS_REVIEW')
+    order by paid_at desc limit 100`;
+}
+
+export async function planReceipt(salonId: string, id: string) {
+  const [r] = await sql<(PlanPayment & { salonName: string; address: string | null })[]>`
+    select p.*, s.name as "salonName", concat_ws(', ', s.address, s.city) as address
+    from (select ${payCols}, salon_id from subscription_payments
+          where id = ${id} and salon_id = ${salonId} and status = 'PAID') p
+    join salons s on s.id = p.salon_id`;
+  return r ?? null;
+}

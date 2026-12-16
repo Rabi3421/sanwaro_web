@@ -40,9 +40,21 @@ Pitch_ (PDF, December 2026). Built in phases; each phase is approved before the 
      Deferred to phase 4: what happens to front-desk accounts, or teams over 5, when a salon moves
      down to Basic (the owner will choose who stays).
      Tests: `tests/subscription-trial.test.mts`, `tests/subscription-limits.test.mts`.
-3. **Payments** — Razorpay (needs an account and keys): choose plan, monthly or yearly, UPI or
-   card checkout, signed webhook verification (idempotent), invoices and payment history.
-   Early purchase keeps unused trial days.
+3. **Payments** — done (Razorpay, test keys first). On Plan & billing the owner picks Basic or
+   Pro, monthly or yearly, and pays by UPI, card or net banking in Razorpay’s window. The price
+   always comes from `PLANS` on the server. A payment counts only after Razorpay’s signature is
+   checked and the payment is looked up with Razorpay (captured if only authorized). The
+   browser and the webhook both hand it to one function (`applyPayment`, in
+   `src/server/plan-payments.ts`), which locks the row, so a payment is never counted twice.
+   Paying during the trial starts the paid term when the trial ends (free days kept);
+   renewing adds to the end of the paid term; paying in grace carries on from where the last
+   term ended; after that it starts on the day of payment. At most about a year ahead. Switching
+   to the other plan while one is paid ahead waits for phase 4. If money arrives that doesn’t
+   match the order, it is kept as “needs review”, the plan isn’t changed, and admins get an
+   email. Receipts (SW-2027-000001…, numbered per year with no gaps) are listed under Payments
+   and open as a printable page. Test payments are marked “Test”. A production build ignores
+   test keys unless `RAZORPAY_ALLOW_TEST=1`.
+   Tests: `tests/subscription-payments.test.mts` (Razorpay’s API faked, real signatures).
 4. **Lifecycle** — grace period, expired-state rules (no new bookings or walk-ins; existing
    ones honoured; customers just see “not taking online bookings”), renewals, upgrade with
    proration, downgrade at term end (owner picks which staff stay active), reminder emails 7, 3
@@ -51,3 +63,21 @@ Pitch_ (PDF, December 2026). Built in phases; each phase is approved before the 
    failed renewals), extend a trial, give free months, cancel, record refunds, audit trail.
 6. **Testing and launch** — end-to-end tests with a payment sandbox, security review,
    controlled release.
+
+## Razorpay setup
+
+1. Razorpay Dashboard → switch to **Test mode** → Account & Settings → **API Keys** → Generate
+   test key. Put both values in `web/.env.local` and restart the dev server:
+   `RAZORPAY_KEY_ID=rzp_test_…` and `RAZORPAY_KEY_SECRET=…`.
+2. Webhook (needed on the real site; localhost can’t receive it, and the browser confirmation
+   covers local testing): Dashboard → **Webhooks** → Add. URL
+   `https://<your site>/api/razorpay/webhook`; a secret you make up, also stored as
+   `RAZORPAY_WEBHOOK_SECRET`; events `payment.captured`, `payment.failed`, `payment.authorized`,
+   `order.paid`.
+3. Try it: Plan & billing → Choose a plan → pay with UPI ID `success@razorpay` (or
+   `failure@razorpay` to see a failed payment), or a test card from Razorpay’s docs.
+4. Going live: finish Razorpay’s KYC, generate **live** keys (`rzp_live_…`), add the live
+   webhook, and put the live keys in the hosting environment.
+
+Note: `.env.local` points at the production database, so test payments made locally change that
+salon’s real plan dates (marked as test payments in the Payments list).
