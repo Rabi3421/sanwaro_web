@@ -15,12 +15,20 @@ const isActive = (path: string, href: string) =>
 interface Props {
   items: PartnerNavItem[];
   ready: string[];
+  /** Pages the salon’s plan doesn’t include: shown with a Pro badge. */
+  locked?: string[];
   /** Icon-only rail (desktop). */
   collapsed?: boolean;
   onNavigate?: () => void;
 }
 
-export default function PartnerNav({ items, ready, collapsed = false, onNavigate }: Props) {
+export default function PartnerNav({
+  items,
+  ready,
+  locked = [],
+  collapsed = false,
+  onNavigate,
+}: Props) {
   const path = usePathname();
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
@@ -36,6 +44,7 @@ export default function PartnerNav({ items, ready, collapsed = false, onNavigate
                 icon={item.icon}
                 active={isActive(path, item.href)}
                 ready={ready.includes(item.href)}
+                locked={locked.includes(item.href)}
                 collapsed={collapsed}
                 onNavigate={onNavigate}
               />
@@ -56,6 +65,7 @@ export default function PartnerNav({ items, ready, collapsed = false, onNavigate
                 icon={item.icon}
                 active={childActive}
                 ready={ready.includes(first.href)}
+                locked={locked.includes(first.href)}
                 collapsed
                 onNavigate={onNavigate}
               />
@@ -92,6 +102,7 @@ export default function PartnerNav({ items, ready, collapsed = false, onNavigate
                       label={c.label}
                       active={isActive(path, c.href)}
                       ready={ready.includes(c.href)}
+                      locked={locked.includes(c.href)}
                       onNavigate={onNavigate}
                       sub
                     />
@@ -112,6 +123,7 @@ function NavRow({
   icon,
   active,
   ready,
+  locked = false,
   collapsed,
   sub,
   onNavigate,
@@ -121,6 +133,7 @@ function NavRow({
   icon?: string;
   active: boolean;
   ready: boolean;
+  locked?: boolean;
   collapsed?: boolean;
   sub?: boolean;
   onNavigate?: () => void;
@@ -140,6 +153,11 @@ function NavRow({
       )}
       {icon && <Icon name={icon} size={20} />}
       {!collapsed && <span className="flex-1 truncate">{label}</span>}
+      {!collapsed && ready && locked && (
+        <span className="rounded bg-primary-soft px-1.5 py-0.5 text-[10px] font-bold uppercase text-primary-dark">
+          Pro
+        </span>
+      )}
       {!collapsed && !ready && (
         <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
           Soon

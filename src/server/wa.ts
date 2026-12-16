@@ -1,3 +1,5 @@
+import { getEntitlements } from './entitlements';
+import { PRO_AUTOMATIONS } from '@/lib/plans';
 import 'server-only';
 import { after } from 'next/server';
 import { z } from 'zod';
@@ -558,6 +560,7 @@ export async function setAutomation(
 
 /** The built-in template for an automation, if the salon has it on and Meta approved it. */
 async function automationTemplate(salonId: string, key: AutomationKey) {
+  if (PRO_AUTOMATIONS.includes(key) && !(await getEntitlements(salonId)).pro) return null;
   const a = AUTOMATIONS.find((x) => x.key === key)!;
   const [t] = await sql<{ id: string; body: string; fields: string[] }[]>`
     select t.id, t.body, t.fields from wa_automations w, wa_templates t
@@ -746,9 +749,19 @@ export async function runDispatch(
     failed: 0,
   };
 
-  const due = await sql<{ id: string }[]>`
-    select id from wa_campaigns where status = 'SCHEDULED' and send_at <= ${now} order by send_at limit 20`;
+  // Marketing (campaigns, plan expiry, win-back) only goes out for Pro salons.
+  const proOf = new Map<string, boolean>();
+  const isPro = async (id: string) => {
+    if (!proOf.has(id)) proOf.set(id, (await getEntitlements(id)).pro);
+    return proOf.get(id)!;
+  };
+
+  const due = await sql<{ id: string; salon_id: string }[]>`
+    select id, salon_id from wa_campaigns where status = 'SCHEDULED' and send_at <= ${now}
+    order by send_at limit 20`;
   for (const c of due) {
+    // A salon that moved to Basic keeps its scheduled campaign until it is Pro again.
+    if (!(await isPro(c.salon_id))) continue;
     try {
       await queueCampaign(c.id);
       out.campaigns++;
@@ -823,7 +836,8 @@ export async function runDispatch(
         and c.phone is not null and c.wa_opted_out_at is null`;
     out.expiries = await enqueue(
       sql,
-      plans
+      (await Promise.all(plans.map(async (p) => ((await isPro(p.salon_id)) ? p : null))))
+        .filter((p): p is (typeof plans)[number] => !!p)
         .filter((p) => p.kind === 'MEMBERSHIP' || p.left > 0)
         .map((p) =>
           message(
@@ -859,6 +873,7 @@ export async function runDispatch(
       select s.id, s.name, s.slug from wa_automations w join salons s on s.id = w.salon_id
       where w.key = 'WIN_BACK' and w.enabled`;
     for (const s of salons) {
+      if (!(await isPro(s.id))) continue;
       const { members } = await segmentMembers(s.id, 'at_risk');
       // Only those who crossed into "at risk" lately, so switching it on doesn't message
       // everyone who has been away for months at once.

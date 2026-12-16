@@ -1,3 +1,5 @@
+import ProLock from '@/components/plan/ProLock';
+import { getEntitlements } from '@/server/entitlements';
 import { requireMembership } from '@/server/auth/roles';
 import { waStatus } from '@/server/whatsapp';
 import { listTemplates } from '@/server/wa';
@@ -11,6 +13,7 @@ export default async function TemplatesPage() {
     ['OWNER'],
     '/partner/dashboard/whatsapp/templates'
   );
+  if (!(await getEntitlements(membership.salonId)).pro) return <ProLock feature={'whatsapp'} />;
   const templates = await listTemplates(membership.salonId);
   const live = waStatus().live;
   return (

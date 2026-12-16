@@ -4,7 +4,8 @@ import { requireMembership } from '@/server/auth/roles';
 import { PARTNER_READY_PAGES, partnerNav, partnerNavFooter } from '@/config/navigation';
 import DashboardShell from './DashboardShell';
 import { getSalonPlan } from '@/server/subscription';
-import { statusLabel } from '@/lib/plans';
+import { PRO_PAGES, statusLabel } from '@/lib/plans';
+import { getEntitlements } from '@/server/entitlements';
 
 export default async function PartnerDashboardLayout({
   children,
@@ -15,6 +16,7 @@ export default async function PartnerDashboardLayout({
   );
 
   const plan = statusLabel(await getSalonPlan(membership.salonId));
+  const locked = (await getEntitlements(membership.salonId)).pro ? [] : Object.keys(PRO_PAGES);
   const until = user.viewAsUntil
     ? new Intl.DateTimeFormat('en-IN', {
         hour: 'numeric',
@@ -40,6 +42,7 @@ export default async function PartnerDashboardLayout({
         userPhone={user.phone}
         viewOnly={!!membership.viewOnly}
         plan={plan}
+        locked={locked}
       >
         {children}
       </DashboardShell>

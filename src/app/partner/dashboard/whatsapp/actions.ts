@@ -2,6 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMembership } from '@/server/auth/roles';
+import { proOnly } from '@/server/entitlements';
+import { PRO_AUTOMATIONS } from '@/lib/plans';
 import {
   audienceSize,
   cancelCampaign,
@@ -28,6 +30,8 @@ async function owner(path: string) {
 
 export async function saveTemplateAction(input: unknown) {
   const o = await owner(`${BASE}/templates`);
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   const res = await saveTemplate(o.salonId, o.userId, input);
   revalidatePath(`${BASE}/templates`);
@@ -36,6 +40,8 @@ export async function saveTemplateAction(input: unknown) {
 
 export async function submitTemplateAction(id: string) {
   const o = await owner(`${BASE}/templates`);
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   if (!isId(id)) return notFound;
   const res = await submitTemplate(o.salonId, o.userId, id);
@@ -45,6 +51,8 @@ export async function submitTemplateAction(id: string) {
 
 export async function deleteTemplateAction(id: string) {
   const o = await owner(`${BASE}/templates`);
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   if (!isId(id)) return notFound;
   const res = await deleteTemplate(o.salonId, o.userId, id);
@@ -54,12 +62,15 @@ export async function deleteTemplateAction(id: string) {
 
 export async function audienceAction(segment: string) {
   const o = await owner(`${BASE}/campaigns`);
+  if (await proOnly(o.salonId, 'whatsapp')) return { count: 0, optedOut: 0, blocked: 0 };
   if (!isSegment(segment)) return { count: 0, optedOut: 0, blocked: 0 };
   return audienceSize(o.salonId, segment);
 }
 
 export async function createCampaignAction(input: unknown) {
   const o = await owner(`${BASE}/campaigns`);
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   const res = await createCampaign(o.salonId, o.userId, input);
   revalidatePath(`${BASE}/campaigns`);
@@ -78,6 +89,10 @@ export async function cancelCampaignAction(id: string) {
 
 export async function setAutomationAction(key: string, enabled: boolean) {
   const o = await owner(`${BASE}/automations`);
+  if (PRO_AUTOMATIONS.includes(String(key))) {
+    const locked = await proOnly(o.salonId, 'whatsapp');
+    if (locked) return locked;
+  }
   if (o.viewOnly) return viewOnly;
   const res = await setAutomation(o.salonId, o.userId, String(key), !!enabled);
   revalidatePath(`${BASE}/automations`);
@@ -97,6 +112,8 @@ export async function setOptOutAction(customerId: string, optedOut: boolean) {
 
 export async function replyTextAction(threadId: string, text: string) {
   const o = await owner(`${BASE}/inbox`);
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   if (!isId(threadId)) return notFound;
   const res = await replyText(o.salonId, o.userId, threadId, String(text ?? ''));
@@ -106,6 +123,8 @@ export async function replyTextAction(threadId: string, text: string) {
 
 export async function replyTemplateAction(threadId: string, templateId: string) {
   const o = await owner(`${BASE}/inbox`);
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   if (!isId(threadId) || !isId(templateId)) return notFound;
   const res = await replyTemplate(o.salonId, o.userId, threadId, templateId);
@@ -115,6 +134,8 @@ export async function replyTemplateAction(threadId: string, templateId: string) 
 
 export async function setThreadDoneAction(threadId: string, done: boolean) {
   const o = await owner(`${BASE}/inbox`);
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   if (!isId(threadId)) return notFound;
   const res = await setThreadDone(o.salonId, threadId, !!done);
@@ -124,6 +145,8 @@ export async function setThreadDoneAction(threadId: string, done: boolean) {
 
 export async function openChatAction(customerId: string) {
   const o = await owner('/partner/dashboard/customers');
+  const locked = await proOnly(o.salonId, 'whatsapp');
+  if (locked) return locked;
   if (o.viewOnly) return viewOnly;
   if (!isId(customerId)) return notFound;
   return threadForClient(o.salonId, o.userId, customerId);

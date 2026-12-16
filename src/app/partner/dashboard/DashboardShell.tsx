@@ -26,6 +26,8 @@ interface Props {
   viewOnly: boolean;
   /** Trial countdown or plan, shown in the top bar. */
   plan?: { text: string; tone: 'ok' | 'warn' | 'bad' };
+  /** Pages not in the salon’s plan (Pro badge in the sidebar). */
+  locked?: string[];
   children: React.ReactNode;
 }
 
@@ -41,6 +43,7 @@ export default function DashboardShell({
   userPhone,
   viewOnly,
   plan,
+  locked = [],
   children,
 }: Props) {
   const [collapsed, setCollapsed] = useState(false);
@@ -80,7 +83,13 @@ export default function DashboardShell({
         </Link>
       </div>
       <div className={cn('flex-1 overflow-y-auto py-4', rail ? 'px-2' : 'px-3')}>
-        <PartnerNav items={nav} ready={ready} collapsed={rail} onNavigate={onNavigate} />
+        <PartnerNav
+          items={nav}
+          ready={ready}
+          locked={locked}
+          collapsed={rail}
+          onNavigate={onNavigate}
+        />
       </div>
       <div className={cn('border-t border-border py-3', rail ? 'px-2' : 'px-3')}>
         <PartnerNav items={footer} ready={ready} collapsed={rail} onNavigate={onNavigate} />

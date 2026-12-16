@@ -1,6 +1,7 @@
 import { requireMembership } from '@/server/auth/roles';
 import { waStatus } from '@/server/whatsapp';
 import { getAutomations } from '@/server/wa';
+import { getEntitlements } from '@/server/entitlements';
 import WaHeader from '../WaHeader';
 import AutomationsList from './AutomationsList';
 
@@ -11,7 +12,10 @@ export default async function AutomationsPage() {
     ['OWNER'],
     '/partner/dashboard/whatsapp/automations'
   );
-  const autos = await getAutomations(membership.salonId);
+  const [autos, ent] = await Promise.all([
+    getAutomations(membership.salonId),
+    getEntitlements(membership.salonId),
+  ]);
   return (
     <>
       <WaHeader
@@ -24,6 +28,7 @@ export default async function AutomationsPage() {
         items={autos}
         salonName={membership.salonName}
         readOnly={!!membership.viewOnly}
+        pro={ent.pro}
       />
     </>
   );

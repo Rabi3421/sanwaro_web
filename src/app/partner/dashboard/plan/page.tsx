@@ -52,7 +52,7 @@ export default async function PlanPage() {
     subscriptionHistory(membership.salonId),
   ]);
   const current: PlanKey | null = s.paidPlan;
-  const rows = FEATURES.filter((f) => !f.decide);
+  const rows = FEATURES;
 
   return (
     <>

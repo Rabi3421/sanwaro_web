@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireMembership } from '@/server/auth/roles';
+import { proOnly } from '@/server/entitlements';
 import { deleteOffer, saveOffer, setOfferActive } from '@/server/offers';
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
@@ -19,6 +20,8 @@ function refresh() {
 
 export async function saveOfferAction(id: string | null, input: unknown) {
   const o = await owner();
+  const locked = await proOnly(o.salonId, 'offers');
+  if (locked) return locked;
   if (id !== null && !isId(id)) return { ok: false as const, error: 'Not found.' };
   const res = await saveOffer(o.salonId, o.actorId, id, input);
   refresh();
@@ -27,6 +30,8 @@ export async function saveOfferAction(id: string | null, input: unknown) {
 
 export async function setOfferActiveAction(id: string, active: boolean) {
   const o = await owner();
+  const locked = await proOnly(o.salonId, 'offers');
+  if (locked) return locked;
   if (!isId(id)) return { ok: false as const, error: 'Not found.' };
   const res = await setOfferActive(o.salonId, o.actorId, id, active === true);
   refresh();
@@ -35,6 +40,8 @@ export async function setOfferActiveAction(id: string, active: boolean) {
 
 export async function deleteOfferAction(id: string) {
   const o = await owner();
+  const locked = await proOnly(o.salonId, 'offers');
+  if (locked) return locked;
   if (!isId(id)) return { ok: false as const, error: 'Not found.' };
   const res = await deleteOffer(o.salonId, o.actorId, id);
   refresh();

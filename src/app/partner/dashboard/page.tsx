@@ -4,6 +4,8 @@ import Card, { CardHeader } from '@/components/ui/Card';
 import Icon from '@/components/ui/AppIcon';
 import TrialCard from '@/components/plan/TrialCard';
 import { getSalonPlan } from '@/server/subscription';
+import { clampFrom, getEntitlements, historyFloor } from '@/server/entitlements';
+import { HistoryNote } from '@/components/plan/ProLock';
 import { Input } from '@/components/ui/Field';
 import { BarList, ColumnChart, DonutChart } from '@/components/charts/Charts';
 import { requireMembership } from '@/server/auth/roles';
@@ -53,7 +55,13 @@ export default async function BusinessSummary({
   const sp = await searchParams;
   const { user, membership } = await requireMembership(['OWNER'], HOME);
   const today = todayIST();
-  const { from, to } = summaryRange(today, sp.from, sp.to);
+  const asked = summaryRange(today, sp.from, sp.to);
+  // Basic sees only recent days; the server moves the range, so a link can't get round it.
+  const ent = await getEntitlements(membership.salonId);
+  const floor = historyFloor(ent, today);
+  const limited = floor !== null;
+  const from = clampFrom(asked.from, floor)!;
+  const to = floor && asked.to < floor ? today : asked.to;
 
   const [s, [setup], plan] = await Promise.all([
     getSummary(membership.salonId, from, to),
@@ -119,6 +127,7 @@ export default async function BusinessSummary({
           <p className="mt-1.5 text-sm text-muted-foreground">
             {fmtDay(from)} – {fmtDay(to)} · paid bills only
           </p>
+          {limited && <HistoryNote days={ent.historyDays!} />}
         </div>
         <form method="get" action={HOME} className="flex flex-wrap items-end gap-2">
           <Input
@@ -127,6 +136,7 @@ export default async function BusinessSummary({
             label="From"
             defaultValue={from}
             max={today}
+            min={floor ?? undefined}
             containerClassName="w-40"
             className="h-11"
           />
@@ -136,6 +146,7 @@ export default async function BusinessSummary({
             label="To"
             defaultValue={to}
             max={today}
+            min={floor ?? undefined}
             containerClassName="w-40"
             className="h-11"
           />
@@ -200,7 +211,11 @@ export default async function BusinessSummary({
           note={`gross ${inr(s.money.gross)} · discounts ${inr(s.money.discount)}`}
           icon="CurrencyRupeeIcon"
           tone="primary"
-          delta={netChange ? { ...netChange, text: `${netChange.text} vs previous period` } : null}
+          delta={
+            !limited && netChange
+              ? { ...netChange, text: `${netChange.text} vs previous period` }
+              : null
+          }
         />
         <Kpi
           label="Collected"
@@ -235,50 +250,62 @@ export default async function BusinessSummary({
         />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <TrendCard
-          title="Revenue trend"
-          icon="ArrowTrendingUpIcon"
-          latest={inr(last?.revenue ?? 0)}
-          latestLabel={last ? monthName(last.month, 'long') : ''}
-          delta={revTrend}
-        >
-          <ColumnChart
-            caption="Net revenue by month, last 6 months"
-            valueLabel="Revenue"
-            format={inr}
-            height={190}
-            data={s.months.map((m) => ({
-              key: m.month,
-              label: monthName(m.month, 'long'),
-              tick: monthName(m.month),
-              value: m.revenue,
-              tooltip: `${monthName(m.month, 'long')}: ${inr(m.revenue)}`,
-            }))}
-          />
-        </TrendCard>
-        <TrendCard
-          title="Bills trend"
-          icon="ChartBarSquareIcon"
-          latest={(last?.bills ?? 0).toLocaleString('en-IN')}
-          latestLabel={last ? `bills in ${monthName(last.month, 'long')}` : ''}
-          delta={billTrend}
-        >
-          <ColumnChart
-            caption="Paid bills by month, last 6 months"
-            valueLabel="Bills"
-            height={190}
-            barClassName="bg-chart-3"
-            data={s.months.map((m) => ({
-              key: m.month,
-              label: monthName(m.month, 'long'),
-              tick: monthName(m.month),
-              value: m.bills,
-              tooltip: `${monthName(m.month, 'long')}: ${m.bills} bills`,
-            }))}
-          />
-        </TrendCard>
-      </div>
+      {limited ? (
+        <Card className="mt-6">
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <Icon name="LockClosedIcon" size={16} className="text-primary" />
+            Monthly revenue and bills trends are part of Pro.
+            <Link href="/partner/dashboard/plan" className="font-bold text-primary-dark underline">
+              See plans
+            </Link>
+          </p>
+        </Card>
+      ) : (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <TrendCard
+            title="Revenue trend"
+            icon="ArrowTrendingUpIcon"
+            latest={inr(last?.revenue ?? 0)}
+            latestLabel={last ? monthName(last.month, 'long') : ''}
+            delta={revTrend}
+          >
+            <ColumnChart
+              caption="Net revenue by month, last 6 months"
+              valueLabel="Revenue"
+              format={inr}
+              height={190}
+              data={s.months.map((m) => ({
+                key: m.month,
+                label: monthName(m.month, 'long'),
+                tick: monthName(m.month),
+                value: m.revenue,
+                tooltip: `${monthName(m.month, 'long')}: ${inr(m.revenue)}`,
+              }))}
+            />
+          </TrendCard>
+          <TrendCard
+            title="Bills trend"
+            icon="ChartBarSquareIcon"
+            latest={(last?.bills ?? 0).toLocaleString('en-IN')}
+            latestLabel={last ? `bills in ${monthName(last.month, 'long')}` : ''}
+            delta={billTrend}
+          >
+            <ColumnChart
+              caption="Paid bills by month, last 6 months"
+              valueLabel="Bills"
+              height={190}
+              barClassName="bg-chart-3"
+              data={s.months.map((m) => ({
+                key: m.month,
+                label: monthName(m.month, 'long'),
+                tick: monthName(m.month),
+                value: m.bills,
+                tooltip: `${monthName(m.month, 'long')}: ${m.bills} bills`,
+              }))}
+            />
+          </TrendCard>
+        </div>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>

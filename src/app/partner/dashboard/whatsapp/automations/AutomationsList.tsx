@@ -5,6 +5,8 @@ import Card from '@/components/ui/Card';
 import Toggle from '@/components/ui/Toggle';
 import { cn } from '@/lib/cn';
 import { RATE_INR, type AUTOMATIONS } from '@/lib/whatsapp';
+import { PRO_AUTOMATIONS } from '@/lib/plans';
+import Link from 'next/link';
 import { setAutomationAction } from '../actions';
 
 type Item = (typeof AUTOMATIONS)[number] & { enabled: boolean };
@@ -26,10 +28,12 @@ export default function AutomationsList({
   items: initial,
   salonName,
   readOnly,
+  pro,
 }: {
   items: Item[];
   salonName: string;
   readOnly: boolean;
+  pro: boolean;
 }) {
   const [items, setItems] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -60,12 +64,20 @@ export default function AutomationsList({
       {items.map((a) => (
         <Card key={a.key} className={cn('flex flex-col gap-3', !a.enabled && 'bg-muted/40')}>
           <Toggle
-            checked={a.enabled}
+            checked={a.enabled && (pro || !PRO_AUTOMATIONS.includes(a.key))}
             onChange={(v) => flip(a.key, v)}
             label={a.label}
             description={a.text}
-            disabled={readOnly}
+            disabled={readOnly || (!pro && PRO_AUTOMATIONS.includes(a.key))}
           />
+          {!pro && PRO_AUTOMATIONS.includes(a.key) && (
+            <p className="text-sm text-primary-dark">
+              Part of Pro.{' '}
+              <Link href="/partner/dashboard/plan" className="font-bold underline">
+                See plans
+              </Link>
+            </p>
+          )}
           <p className="rounded-xl bg-[#ECE5DD] px-4 py-3 text-sm text-[#111B21]">
             {SAMPLE[a.key]?.(salonName)}
           </p>

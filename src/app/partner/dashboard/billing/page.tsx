@@ -1,3 +1,6 @@
+import { HistoryNote } from '@/components/plan/ProLock';
+import { todayIST } from '@/server/bookings';
+import { clampFrom, getEntitlements, historyFloor } from '@/server/entitlements';
 import Link from 'next/link';
 import Icon from '@/components/ui/AppIcon';
 import { Input, Select } from '@/components/ui/Field';
@@ -34,6 +37,11 @@ export default async function BillingPage({
   const sp = await searchParams;
   const { membership } = await requireMembership(['OWNER'], BASE);
   const f = parseBillFilters(sp);
+  // Basic: only the last 7 days of bills, in the list and in the CSV.
+  const ent = await getEntitlements(membership.salonId);
+  const floor = historyFloor(ent, todayIST());
+  f.from = clampFrom(f.from, floor);
+  if (floor && f.to && f.to < floor) f.to = floor;
   const page = Math.max(1, Number(sp.page) || 1);
   const { rows, counts } = await listBills(membership.salonId, f, page);
   const pages = Math.max(1, Math.ceil(counts.matching / PAGE_SIZE));
@@ -89,6 +97,7 @@ export default async function BillingPage({
           <Icon name="ArrowDownTrayIcon" size={16} /> Export CSV
         </a>
       </div>
+      {floor && <HistoryNote days={ent.historyDays!} />}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => {

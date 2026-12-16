@@ -173,7 +173,7 @@ const MODE_TILES: { value: PosMode | 'BOOK'; label: string; icon: string; text: 
 ];
 
 /** What this person may do at the till: the front desk bills at menu prices by default. */
-const PosRules = createContext({ lockPrices: false, ownerLinks: true });
+const PosRules = createContext({ lockPrices: false, ownerLinks: true, pro: true });
 
 export default function PosTerminal({
   data,
@@ -189,7 +189,7 @@ export default function PosTerminal({
   ownerLinks?: boolean;
 }) {
   return (
-    <PosRules.Provider value={{ lockPrices, ownerLinks }}>
+    <PosRules.Provider value={{ lockPrices, ownerLinks, pro: data.pro }}>
       <PosTerminalInner data={data} readOnly={readOnly} />
     </PosRules.Provider>
   );
@@ -1452,8 +1452,15 @@ function PlanGrid({
   if (!shown.length)
     return (
       <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-        No {word} yet.{' '}
-        {rules.ownerLinks ? (
+        {!rules.pro ? (
+          <>
+            Selling {word} is part of Pro. Sessions and member discounts your clients already have
+            still work when you bill them.
+          </>
+        ) : (
+          <>No {word} yet. </>
+        )}
+        {!rules.pro ? null : rules.ownerLinks ? (
           <>
             Create them under{' '}
             <a

@@ -1,3 +1,4 @@
+import { getEntitlements } from './entitlements';
 import 'server-only';
 import { z } from 'zod';
 import type postgres from 'postgres';
@@ -84,6 +85,8 @@ export type PosOffer = Pick<
 >;
 
 export async function liveOffers(salonId: string): Promise<PosOffer[]> {
+  // Offers are part of Pro: on Basic none apply.
+  if (!(await getEntitlements(salonId)).pro) return [];
   return sql<PosOffer[]>`
     select o.id, o.name, o.code, o.kind, o.value, o.max_discount as "maxDiscount", o.min_bill as "minBill",
            o.applies_to as "appliesTo",
@@ -111,6 +114,7 @@ export interface PublicOffer {
 
 /** Live offers the owner chose to show on the salon's public page. */
 export async function publicOffers(salonId: string): Promise<PublicOffer[]> {
+  if (!(await getEntitlements(salonId)).pro) return [];
   return sql<PublicOffer[]>`
     select o.id, o.name, o.description, o.code, o.kind, o.value, o.max_discount as "maxDiscount",
            o.min_bill as "minBill", o.applies_to as "appliesTo", to_char(o.ends_on, 'YYYY-MM-DD') as "endsOn",

@@ -308,3 +308,11 @@ export async function loyaltyOverview(salonId: string) {
     recent,
   };
 }
+
+/**
+ * The rules billing uses. Loyalty is part of Pro: on Basic clients earn nothing new (and no
+ * welcome points) but can still spend points they already have.
+ */
+export function rulesForPlan(r: LoyaltyRules, pro: boolean): LoyaltyRules {
+  return pro ? r : { ...r, earnPer100: 0, welcomePoints: 0 };
+}

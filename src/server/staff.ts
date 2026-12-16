@@ -7,6 +7,7 @@ import { appUrl, trySms } from './notify';
 import { audit } from './audit';
 import { ACTIVATION_HOURS, mailStaffInvite } from './onboarding-mail';
 import { isEmail } from '@/lib/staff';
+import { getEntitlements } from './entitlements';
 
 export type StaffRole = 'RECEPTION' | 'STAFF';
 import type { PayType } from '@/lib/pay';
@@ -104,6 +105,20 @@ export interface BackupLogin {
   pin: string;
 }
 
+/** For the Team page: how many people the plan allows and which access it can give. */
+export async function teamAllowance(salonId: string) {
+  const e = await getEntitlements(salonId);
+  const [{ n }] = await sql<{ n: number }[]>`
+    select count(*)::int as n from salon_members
+    where salon_id = ${salonId} and role <> 'OWNER' and removed_at is null`;
+  return {
+    used: n,
+    max: e.rules.maxStaff,
+    frontDesk: e.rules.staffAccess.includes('RECEPTION'),
+    pro: e.pro,
+  };
+}
+
 export async function listStaff(salonId: string): Promise<StaffMember[]> {
   return sql<StaffMember[]>`
     select m.user_id as "userId", coalesce(m.display_name, u.name, 'Staff') as name, u.phone,
@@ -188,6 +203,8 @@ export async function addStaff(
     return { ok: false, fieldErrors: { phone: 'That’s the owner’s number.' } };
   if (existing && !existing.removed_at)
     return { ok: false, fieldErrors: { phone: 'This person is already on your team.' } };
+  const rule = await teamRuleProblem(salonId, d.role, null);
+  if (rule) return { ok: false, error: rule._, fieldErrors: rule._ ? undefined : rule };
 
   if (existing) {
     // Re-hiring someone keeps their old history and staff ID.
@@ -238,6 +255,8 @@ export async function updateStaff(
   const parsed = staffUpdate.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error) };
   const d = parsed.data;
+  const rule = await teamRuleProblem(salonId, d.role, '');
+  if (rule) return { ok: false, fieldErrors: rule };
   const rows = await sql`
     update salon_members set display_name = ${d.name}, role = ${d.role}, commission_pct = ${d.commissionPct},
       pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int, job_title = ${d.jobTitle},
@@ -292,6 +311,34 @@ export async function removeStaff(
             where user_id = ${userId} and purpose = 'ACTIVATE' and used_at is null`;
   await audit({ actorId, action: 'staff.removed', targetType: 'user', targetId: userId, salonId });
   return { ok: true };
+}
+
+/**
+ * The plan’s team rules: Basic has service staff only, up to 5; Pro any kind, up to 20.
+ * `exceptUserId` is someone already counted (being rehired or edited).
+ */
+async function teamRuleProblem(
+  salonId: string,
+  role: StaffRole,
+  exceptUserId: string | null
+): Promise<Record<string, string> | null> {
+  const e = await getEntitlements(salonId);
+  if (!e.rules.staffAccess.includes(role))
+    return {
+      role: 'Front desk and manager accounts are part of Pro. On Basic, add service staff.',
+    };
+  if (exceptUserId === '') return null;
+  const [{ n }] = await sql<{ n: number }[]>`
+    select count(*)::int as n from salon_members
+    where salon_id = ${salonId} and role <> 'OWNER' and removed_at is null
+      and (${exceptUserId}::uuid is null or user_id <> ${exceptUserId}::uuid)`;
+  if (n >= e.rules.maxStaff)
+    return {
+      _: e.pro
+        ? `Your plan allows up to ${e.rules.maxStaff} team members. Remove someone first.`
+        : `Basic allows up to ${e.rules.maxStaff} team members. Upgrade to Pro for up to 20.`,
+    };
+  return null;
 }
 
 export type InviteResult =

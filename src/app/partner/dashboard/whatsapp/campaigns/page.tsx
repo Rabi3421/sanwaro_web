@@ -1,3 +1,5 @@
+import ProLock from '@/components/plan/ProLock';
+import { getEntitlements } from '@/server/entitlements';
 import Card from '@/components/ui/Card';
 import { requireMembership } from '@/server/auth/roles';
 import { waStatus } from '@/server/whatsapp';
@@ -17,6 +19,7 @@ export default async function CampaignsPage({
     ['OWNER'],
     '/partner/dashboard/whatsapp/campaigns'
   );
+  if (!(await getEntitlements(membership.salonId)).pro) return <ProLock feature={'whatsapp'} />;
   const salonId = membership.salonId;
   const sp = await searchParams;
   const [campaigns, templates] = await Promise.all([

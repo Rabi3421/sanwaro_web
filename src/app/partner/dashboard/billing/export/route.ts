@@ -1,3 +1,4 @@
+import { clampFrom, getEntitlements, historyFloor } from '@/server/entitlements';
 import { requireMembership } from '@/server/auth/roles';
 import { listBills, parseBillFilters } from '@/server/bill-list';
 import { audit } from '@/server/audit';
@@ -8,6 +9,11 @@ export async function GET(req: Request) {
   const { user, membership } = await requireMembership(['OWNER'], '/partner/dashboard/billing');
   const sp = Object.fromEntries(new URL(req.url).searchParams);
   const f = parseBillFilters(sp);
+  // Basic: only the last 7 days of bills, in the list and in the CSV.
+  const ent = await getEntitlements(membership.salonId);
+  const floor = historyFloor(ent, todayIST());
+  f.from = clampFrom(f.from, floor);
+  if (floor && f.to && f.to < floor) f.to = floor;
   const { rows } = await listBills(membership.salonId, f, 1, 5000);
 
   // Quote every cell; a leading = + - @ would make spreadsheets run it as a formula.

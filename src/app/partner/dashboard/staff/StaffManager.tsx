@@ -83,11 +83,15 @@ export default function StaffManager({
   salonName,
   staff,
   teamCanDiscount,
+  allowance,
 }: {
   salonName: string;
   staff: StaffRow[];
   teamCanDiscount: boolean;
+  /** What the plan allows: team size and whether front desk accounts can be given. */
+  allowance: { used: number; max: number; frontDesk: boolean; pro: boolean };
 }) {
+  const full = allowance.used >= allowance.max;
   const [canDiscount, setCanDiscount] = useState(teamCanDiscount);
   const [editing, setEditing] = useState<StaffRow | 'new' | null>(null);
   const [removing, setRemoving] = useState<StaffRow | null>(null);
@@ -119,10 +123,32 @@ export default function StaffManager({
             gets their own login by email and their own staff dashboard.
           </p>
         </div>
-        <Button icon="UserPlusIcon" onClick={() => setEditing('new')}>
-          Add team member
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button icon="UserPlusIcon" onClick={() => setEditing('new')} disabled={full}>
+            Add team member
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {allowance.used} of {allowance.max} on {allowance.pro ? 'Pro' : 'Basic'}
+            {full && (
+              <>
+                {' · '}
+                <a href="/partner/dashboard/plan" className="font-bold text-primary-dark underline">
+                  {allowance.pro ? 'Plan limit reached' : 'Upgrade for more'}
+                </a>
+              </>
+            )}
+          </span>
+        </div>
       </div>
+      {!allowance.frontDesk && (
+        <p className="mt-4 rounded-xl bg-primary-soft px-4 py-2.5 text-sm text-primary-dark">
+          On Basic you can add service staff (barbers, stylists, beauticians…). Front desk and
+          manager accounts are part of Pro.{' '}
+          <a href="/partner/dashboard/plan" className="font-bold underline">
+            See plans
+          </a>
+        </p>
+      )}
 
       {notice && (
         <p
@@ -278,6 +304,7 @@ export default function StaffManager({
       )}
 
       <StaffForm
+        frontDesk={allowance.frontDesk}
         key={editing === 'new' ? 'new' : (editing?.userId ?? 'closed')}
         open={editing !== null}
         member={editing === 'new' ? null : editing}
@@ -358,7 +385,9 @@ function StaffForm({
   onClose,
   onAdded,
   onSaved,
+  frontDesk,
 }: {
+  frontDesk: boolean;
   open: boolean;
   member: StaffRow | null;
   onClose: () => void;
@@ -516,15 +545,26 @@ function StaffForm({
                 key={t}
                 type="button"
                 aria-pressed={titleChoice === t}
+                disabled={
+                  !frontDesk && JOB_TITLES.find((x) => x.title === t)?.access === 'RECEPTION'
+                }
+                title={
+                  !frontDesk && JOB_TITLES.find((x) => x.title === t)?.access === 'RECEPTION'
+                    ? 'Front desk accounts are part of Pro'
+                    : undefined
+                }
                 onClick={() => pickTitle(t)}
                 className={cn(
-                  'rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors',
+                  'rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                   titleChoice === t
                     ? 'border-primary bg-primary-soft text-primary-dark'
                     : 'border-border text-foreground hover:border-primary'
                 )}
               >
                 {t}
+                {!frontDesk && JOB_TITLES.find((x) => x.title === t)?.access === 'RECEPTION' && (
+                  <span className="ml-1 text-xs text-primary-dark">· Pro</span>
+                )}
               </button>
             ))}
           </div>
@@ -551,9 +591,10 @@ function StaffForm({
                 key={r.value}
                 type="button"
                 aria-pressed={role === r.value}
+                disabled={!frontDesk && r.value === 'RECEPTION'}
                 onClick={() => pickRole(r.value)}
                 className={cn(
-                  'rounded-2xl border p-3 text-left transition-colors',
+                  'rounded-2xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                   role === r.value
                     ? 'border-primary bg-primary-soft'
                     : 'border-border hover:border-primary'
@@ -562,6 +603,11 @@ function StaffForm({
                 <span className="flex items-center gap-2 font-bold text-foreground">
                   <Icon name={r.icon} size={18} className="text-primary" />
                   {r.label}
+                  {!frontDesk && r.value === 'RECEPTION' && (
+                    <span className="rounded bg-primary-soft px-1.5 text-xs text-primary-dark">
+                      Pro
+                    </span>
+                  )}
                 </span>
                 <span className="mt-1 block text-xs text-muted-foreground">{r.text}</span>
               </button>
@@ -584,7 +630,7 @@ function StaffForm({
                 aria-pressed={payType === p.value}
                 onClick={() => setPayType(p.value)}
                 className={cn(
-                  'rounded-2xl border p-3 text-left transition-colors',
+                  'rounded-2xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                   payType === p.value
                     ? 'border-primary bg-primary-soft'
                     : 'border-border hover:border-primary'

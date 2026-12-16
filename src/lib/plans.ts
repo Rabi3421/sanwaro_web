@@ -49,27 +49,68 @@ export const PLANS: Record<PlanKey, PlanRules> = {
   },
 };
 
-/** What each plan includes, for the comparison table. `decide` = to be settled in Phase 2. */
-export const FEATURES: {
-  label: string;
-  basic: string | boolean;
-  pro: string | boolean;
-  decide?: boolean;
-}[] = [
+/** Features only Pro has (marketing: help the salon grow). */
+export type ProFeature = 'packages' | 'memberships' | 'offers' | 'loyalty' | 'reviews' | 'whatsapp';
+
+export const PRO_FEATURES: Record<ProFeature, { label: string; what: string }> = {
+  packages: {
+    label: 'Packages',
+    what: 'Sell bundles of sessions up front. Sessions clients already bought can still be used.',
+  },
+  memberships: {
+    label: 'Memberships',
+    what: 'Members get a discount on every visit. Existing members keep their discount until it ends.',
+  },
+  offers: {
+    label: 'Offers and promo codes',
+    what: 'Run discounts and codes, shown on your salon page and applied at billing.',
+  },
+  loyalty: {
+    label: 'Loyalty points',
+    what: 'Clients earn points on every bill. On Basic they can still spend points they already have.',
+  },
+  reviews: {
+    label: 'Review replies',
+    what: 'Reply to your clients’ ratings. Clients can always rate, and ratings show on your page.',
+  },
+  whatsapp: {
+    label: 'WhatsApp marketing',
+    what: 'Campaigns, your own templates, “we miss you” messages and the inbox. Booking confirmations, reminders and receipts work on every plan.',
+  },
+};
+
+/** Owner pages that only Pro can use, and the feature each belongs to. */
+export const PRO_PAGES: Record<string, ProFeature> = {
+  '/partner/dashboard/packages': 'packages',
+  '/partner/dashboard/memberships': 'memberships',
+  '/partner/dashboard/offers': 'offers',
+  '/partner/dashboard/loyalty': 'loyalty',
+  '/partner/dashboard/reviews': 'reviews',
+  '/partner/dashboard/whatsapp/inbox': 'whatsapp',
+  '/partner/dashboard/whatsapp/campaigns': 'whatsapp',
+  '/partner/dashboard/whatsapp/templates': 'whatsapp',
+};
+
+/** Automatic WhatsApp messages that are marketing (Pro); the rest are customer notifications. */
+export const PRO_AUTOMATIONS = ['WIN_BACK', 'PLAN_EXPIRY'];
+
+/** What each plan includes, for the comparison table. */
+export const FEATURES: { label: string; basic: string | boolean; pro: string | boolean }[] = [
   { label: 'Owner dashboard and public salon page', basic: true, pro: true },
   { label: 'Online bookings, walk-ins and live queue', basic: true, pro: true },
   { label: 'Calendar and billing (POS)', basic: true, pro: true },
-  { label: 'Services, prices and opening hours', basic: true, pro: true },
+  { label: 'Services, products, prices and opening hours', basic: true, pro: true },
+  { label: 'Booking confirmations, reminders and receipts on WhatsApp', basic: true, pro: true },
   { label: 'Customers get the same booking and queue experience', basic: true, pro: true },
   { label: 'Service staff: barbers, stylists, beauticians…', basic: 'Up to 5', pro: 'Up to 20' },
   { label: 'Front desk and manager accounts', basic: false, pro: true },
   { label: 'Reports, billing history and exports', basic: 'Last 7 days', pro: 'Whole history' },
-  {
-    label: 'Packages, memberships, offers, loyalty, WhatsApp marketing',
-    basic: 'To decide',
-    pro: true,
-    decide: true,
-  },
+  { label: 'Monthly trends and period comparisons', basic: false, pro: true },
+  { label: 'Packages and memberships', basic: false, pro: true },
+  { label: 'Offers and promo codes', basic: false, pro: true },
+  { label: 'Loyalty points', basic: false, pro: true },
+  { label: 'Replies to reviews', basic: false, pro: true },
+  { label: 'WhatsApp campaigns, templates, inbox and win-back', basic: false, pro: true },
 ];
 
 export interface SubscriptionRow {

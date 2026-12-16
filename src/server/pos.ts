@@ -7,7 +7,8 @@ import { audit } from './audit';
 import { normalizeIndianPhone } from './phone';
 import { gstInside, splitAmount, type PosMode } from '@/lib/pos';
 import { pointsEarned, redeemProblem, type LoyaltyRules } from '@/lib/loyalty';
-import { getLoyaltyRules, lockPoints, recordSalePoints } from './loyalty';
+import { getLoyaltyRules, lockPoints, recordSalePoints, rulesForPlan } from './loyalty';
+import { getEntitlements, proMessage } from './entitlements';
 import { qtyUnit } from '@/lib/products';
 import { memberDiscount } from '@/lib/packages';
 import { splitOffer } from '@/lib/offers';
@@ -201,6 +202,13 @@ export async function createSale(
 
   const teamProblem = await teamPriceProblem(salonId, actorId, d);
   if (teamProblem) return { ok: false, error: teamProblem };
+
+  // Marketing is part of Pro: offers can't be used and new packages or memberships can't be
+  // sold on Basic. Sessions and member discounts clients already bought still work.
+  const ent = await getEntitlements(salonId);
+  if (!ent.pro && d.offerId) return { ok: false, error: proMessage('offers') };
+  if (!ent.pro && d.lines.some((l) => l.kind === 'PACKAGE'))
+    return { ok: false, error: proMessage('packages') };
 
   let newPhone: string | null = null;
   if (d.customer.type === 'NEW' && d.customer.phone) {
@@ -458,7 +466,7 @@ export async function createSale(
       }
 
       // Then loyalty points, on whatever is left of each line. A client with a phone collects.
-      const loyalty = await getLoyaltyRules(salonId, tx);
+      const loyalty = rulesForPlan(await getLoyaltyRules(salonId, tx), ent.pro);
       const spendable = await lockPoints(tx, salonId, customerId, loyalty);
       let pointsPart = d.lines.map(() => 0);
       if (d.pointsToUse > 0) {
@@ -817,6 +825,8 @@ export interface PosData {
   plans: PosPlan[];
   offers: PosOffer[];
   loyalty: LoyaltyRules;
+  /** Pro or trial: packages, memberships, offers and earning points. */
+  pro: boolean;
   staff: PosStaff[];
   toSettle: PosVisit[];
 }
@@ -871,7 +881,18 @@ export async function getPosData(salonId: string): Promise<PosData> {
     liveOffers(salonId),
     getLoyaltyRules(salonId),
   ]);
-  return { salon, services, products, plans, offers, loyalty, staff, toSettle };
+  const { pro } = await getEntitlements(salonId);
+  return {
+    salon,
+    services,
+    products,
+    plans: pro ? plans : [],
+    offers,
+    loyalty: rulesForPlan(loyalty, pro),
+    staff,
+    toSettle,
+    pro,
+  };
 }
 
 export interface CustomerHit {

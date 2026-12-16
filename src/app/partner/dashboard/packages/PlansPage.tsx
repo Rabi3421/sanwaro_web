@@ -1,3 +1,5 @@
+import ProLock from '@/components/plan/ProLock';
+import { getEntitlements } from '@/server/entitlements';
 import { requireMembership } from '@/server/auth/roles';
 import { listHoldings, listPlans, planServices, type HoldingFilter } from '@/server/packages';
 import { PLAN_WORDS, type PlanKind } from '@/lib/packages';
@@ -14,6 +16,8 @@ export default async function PlansPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { membership } = await requireMembership(['OWNER'], PLAN_WORDS[kind].path);
+  if (!(await getEntitlements(membership.salonId)).pro)
+    return <ProLock feature={kind === 'PACKAGE' ? 'packages' : 'memberships'} />;
   const sp = await searchParams;
   const tab = sp.tab === 'clients' ? 'clients' : 'plans';
   const filter = FILTERS.find((f) => f === sp.status) ?? 'active';

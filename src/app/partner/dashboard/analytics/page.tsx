@@ -1,3 +1,5 @@
+import { getEntitlements } from '@/server/entitlements';
+import { HistoryNote } from '@/components/plan/ProLock';
 import Link from 'next/link';
 import Card, { CardHeader } from '@/components/ui/Card';
 import Icon from '@/components/ui/AppIcon';
@@ -31,10 +33,14 @@ export default async function AnalyticsPage({
 }) {
   const { membership } = await requireMembership(['OWNER'], '/partner/dashboard/analytics');
   const sp = await searchParams;
-  const range = (RANGES.some((r) => r.value === sp.range) ? sp.range : '30d') as RangeKey;
+  // Basic sees only the last 7 days; any other range is turned into that on the server.
+  const ent = await getEntitlements(membership.salonId);
+  const limited = ent.historyDays !== null;
+  const asked = (RANGES.some((r) => r.value === sp.range) ? sp.range : '30d') as RangeKey;
+  const range: RangeKey = limited ? '7d' : asked;
   const a = await getAnalytics(membership.salonId, range, todayIST());
-  const revChange = change(a.totals.revenue, a.previous.revenue);
-  const billChange = change(a.totals.bills, a.previous.bills);
+  const revChange = limited ? null : change(a.totals.revenue, a.previous.revenue);
+  const billChange = limited ? null : change(a.totals.bills, a.previous.bills);
   const empty = a.totals.bills === 0;
 
   const everyNth = Math.ceil(a.daily.length / 8);
@@ -56,9 +62,10 @@ export default async function AnalyticsPage({
             {day(a.from, { day: 'numeric', month: 'short' })} –{' '}
             {day(a.to, { day: 'numeric', month: 'short', year: 'numeric' })} · paid bills only
           </p>
+          {limited && <HistoryNote days={ent.historyDays!} />}
         </div>
         <nav className="flex flex-wrap gap-2" aria-label="Date range">
-          {RANGES.map((r) => (
+          {RANGES.filter((r) => !limited || r.value === '7d').map((r) => (
             <Link
               key={r.value}
               href={`/partner/dashboard/analytics?range=${r.value}`}
