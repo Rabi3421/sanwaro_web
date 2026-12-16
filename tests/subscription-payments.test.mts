@@ -32,6 +32,11 @@ globalThis.fetch = (async (url: string, init: any) => {
     return json(o);
   }
   let m = path.match(/^\/payments\/(\w+)\/capture$/);
+  if (m && payments[m[1]]?.raceCaptured) {
+    // Razorpay captured it first: our capture call fails, the payment is captured anyway.
+    payments[m[1]] = { ...payments[m[1]], status: 'captured' };
+    return new Response('{"error":{"description":"already captured"}}', { status: 400 });
+  }
   if (m) return json((payments[m[1]] = { ...payments[m[1]], status: 'captured' }));
   m = path.match(/^\/payments\/(\w+)$/);
   if (m && payments[m[1]]) return json(payments[m[1]]);
@@ -242,6 +247,14 @@ await rolledBack(async (sql) => {
   )
     fail('idempotent');
 
+  // 4b) Out of order: "authorized" arriving after the payment was applied changes nothing.
+  const late = await PAY.handleRazorpayEvent({
+    event: 'payment.authorized',
+    payload: { payment: { entity: { ...payments.pay_A, status: 'authorized' } } },
+  });
+  console.log('late authorized:', late);
+  if (late !== 'already') fail('late authorized');
+
   // 5) Choosing Basic while Pro is paid ahead: since phase 4 that buys Basic from the end of Pro.
   const sw2 = P.nextTerm((await SUB.getSalonPlan(S)).row, 'BASIC', 'MONTHLY');
   console.log(
@@ -278,6 +291,7 @@ await rolledBack(async (sql) => {
     currency: 'INR',
     status: 'authorized',
     method: 'card',
+    raceCaptured: true,
   };
   const ok2: any = await PAY.confirmCheckout(S, {
     orderId: c2.orderId,

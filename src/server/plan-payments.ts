@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { after } from 'next/server';
 import type postgres from 'postgres';
 import { sql } from './db';
 import { adminAlertRecipients, appUrl, sendEmail } from './notify';
@@ -141,7 +142,7 @@ export async function confirmCheckout(
   try {
     p = await fetchPayment(paymentId);
     if (p.order_id !== orderId) return fail('This payment belongs to another order.');
-    if (p.status === 'authorized') p = await capturePayment(p.id, p.amount);
+    p = await ensureCaptured(p);
   } catch (e) {
     console.error('razorpay payment check failed', e);
     return fail('Paid, but we couldn’t confirm it with Razorpay yet. This page updates shortly.');
@@ -149,6 +150,33 @@ export async function confirmCheckout(
   if (p.status !== 'captured')
     return fail('The payment isn’t complete yet. This page updates once Razorpay confirms it.');
   return applyPayment(orderId, p);
+}
+
+/**
+ * Captures an authorized payment. Razorpay usually captures by itself, so a capture that fails
+ * because it already happened is fine: the payment is looked up again.
+ */
+async function ensureCaptured(p: RzpPayment): Promise<RzpPayment> {
+  if (p.status !== 'authorized') return p;
+  try {
+    return await capturePayment(p.id, p.amount);
+  } catch (e) {
+    const again = await fetchPayment(p.id);
+    if (again.status === 'captured') return again;
+    throw e;
+  }
+}
+
+/**
+ * Work after a payment that shouldn't hold up the reply (Razorpay wants webhooks answered within
+ * 5 seconds): runs after the response is sent, or straight away outside a request (scripts, tests).
+ */
+function later(fn: () => Promise<void>) {
+  try {
+    after(fn);
+  } catch {
+    return fn();
+  }
 }
 
 const day = (d: Date | string) =>
@@ -340,12 +368,13 @@ export async function applyPayment(
       periodEnd: new Date(done.periodEnd).toISOString(),
     };
   });
-  if (review) await alertReview(orderId, p.id, review);
+  const held = review as { salonId: string; reason: string } | null;
+  if (held) await later(() => alertReview(orderId, p.id, held));
   const mail = paidMail as Parameters<typeof mailPlanPaid>[0] | null;
   if (mail) {
     // Match the team to the new plan now (a Pro upgrade brings paused people back).
     await getSalonPlan(mail.salonId).catch((e) => console.error('plan refresh failed', e));
-    await mailPlanPaid(mail).catch((e) => console.error('payment email failed', e));
+    await later(() => mailPlanPaid(mail).catch((e) => console.error('payment email failed', e)));
   }
   return res;
 }
@@ -379,8 +408,8 @@ interface WebhookEvent {
 export async function handleRazorpayEvent(ev: WebhookEvent): Promise<string> {
   const p = ev.payload?.payment?.entity;
   if (!p?.order_id) return 'ignored';
-  const [row] = await sql<{ amount: number }[]>`
-    select amount from subscription_payments where order_id = ${p.order_id}`;
+  const [row] = await sql<{ amount: number; status: string }[]>`
+    select amount, status from subscription_payments where order_id = ${p.order_id}`;
   if (!row) return 'not ours';
   if (ev.event === 'payment.failed') {
     await sql`
@@ -389,8 +418,13 @@ export async function handleRazorpayEvent(ev: WebhookEvent): Promise<string> {
       where order_id = ${p.order_id} and status = 'CREATED'`;
     return 'failed';
   }
-  if (ev.event === 'payment.authorized' && p.amount === row.amount * 100) {
-    const captured = await capturePayment(p.id, p.amount);
+  // Events can arrive in any order and more than once: look at what we already have first.
+  if (ev.event === 'payment.authorized') {
+    if (row.status === 'PAID' || row.status === 'NEEDS_REVIEW') return 'already';
+    // A different amount is left uncaptured: Razorpay refunds it by itself after 3 days.
+    if (p.amount !== row.amount * 100) return 'amount differs';
+    const captured = await ensureCaptured(p);
+    if (captured.status !== 'captured') return 'not captured';
     return (await applyPayment(p.order_id, captured)).ok ? 'captured' : 'error';
   }
   if (ev.event === 'payment.captured' || ev.event === 'order.paid') {

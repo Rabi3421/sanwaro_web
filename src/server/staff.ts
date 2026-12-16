@@ -217,7 +217,7 @@ export async function addStaff(
       update salon_members set role = ${d.role}, display_name = ${d.name}, commission_pct = ${d.commissionPct},
         pay_type = ${d.payType}, monthly_salary = ${d.monthlySalary}::int, job_title = ${d.jobTitle},
         serves_customers = ${d.servesCustomers},
-        active = true, removed_at = null, updated_at = now()
+        active = true, plan_paused = false, removed_at = null, updated_at = now()
       where salon_id = ${salonId} and user_id = ${user.id}`;
   } else {
     await sql`
@@ -307,7 +307,8 @@ export async function removeStaff(
   userId: string
 ): Promise<StaffResult> {
   const rows = await sql`
-    update salon_members set active = false, removed_at = now(), pin_hash = null, updated_at = now()
+    update salon_members set active = false, plan_paused = false, removed_at = now(), pin_hash = null,
+      updated_at = now()
     where salon_id = ${salonId} and user_id = ${userId} and role <> 'OWNER' and removed_at is null
     returning user_id`;
   if (!rows.length) return { ok: false, error: 'This staff member was not found.' };

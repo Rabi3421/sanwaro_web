@@ -90,8 +90,11 @@ Pitch_ (PDF, December 2026). Built in phases; each phase is approved before the 
    - **Refunds** are made in the Razorpay dashboard, then recorded here (partial or whole). A
      payment held for review is either applied (plan given, receipt issued) or refunded whole.
      Tests: `tests/subscription-admin.test.mts`.
-6. **Testing and launch** — end-to-end tests with a payment sandbox, security review,
-   controlled release.
+6. **Testing and launch** — code side done. Razorpay calls checked against Razorpay’s docs;
+   fixed for events arriving out of order or twice, capture races (Razorpay captures by itself),
+   and the 5-second webhook reply (emails go out after the reply). Production build passes. All
+   plan tests: `npm run test:plans`. The steps that need your accounts (test keys, hosting
+   settings, scheduler, webhook, going live) are in `docs/LAUNCH_SUBSCRIPTIONS.md`.
 
 ## Razorpay setup
 

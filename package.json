@@ -49,7 +49,8 @@
     "type-check": "tsc --noEmit",
     "db:migrate": "node --env-file=.env.local scripts/db-migrate.mjs",
     "admin:create": "node --env-file=.env.local scripts/create-admin.mjs",
-    "test:cleanup": "node --env-file=.env.local scripts/remove-test-accounts.mjs"
+    "test:cleanup": "node --env-file=.env.local scripts/remove-test-accounts.mjs",
+    "test:plans": "for t in tests/subscription-*.test.mts; do echo \"== $t\"; npx tsx --conditions=react-server --env-file=.env.local --tsconfig tsconfig.json \"$t\" || exit 1; done"
   },
   "dependencies": {
     "@dhiwise/component-tagger": "^1.0.16",

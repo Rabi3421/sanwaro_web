@@ -38,3 +38,4 @@ turbo/
 # Environment files (never commit secrets)
 .env
 .env*.local
+.next-build/
