@@ -7,6 +7,8 @@ import { listSalons } from '@/server/admin';
 import { formatPhone } from '@/server/phone';
 import { timeAgo } from '@/lib/datetime';
 import { inr } from '@/lib/pay';
+import { salonPlans } from '@/server/subscription';
+import { statusLabel } from '@/lib/plans';
 
 export const metadata = { title: 'Salons' };
 
@@ -26,6 +28,7 @@ export default async function AdminSalonsPage({
   const q = (sp.q ?? '').slice(0, 60);
   const status = TABS.find((t) => t.key === sp.status)?.key ?? 'live';
   const { rows, counts } = await listSalons({ q, status });
+  const plans = await salonPlans(rows.map((r) => r.id));
   const href = (s: string) => {
     const p = new URLSearchParams();
     if (s !== 'live') p.set('status', s);
@@ -90,6 +93,22 @@ export default async function AdminSalonsPage({
                     </span>
                     <span className="w-20 text-right font-semibold tabular-nums text-foreground">
                       {inr(r.revenue30)}
+                    </span>
+                    <span className="w-44 text-right">
+                      {(() => {
+                        const p = plans.get(r.id);
+                        if (!p) return <span>No plan</span>;
+                        const l = statusLabel(p);
+                        return (
+                          <Badge
+                            tone={
+                              l.tone === 'ok' ? 'success' : l.tone === 'warn' ? 'warning' : 'danger'
+                            }
+                          >
+                            {l.text}
+                          </Badge>
+                        );
+                      })()}
                     </span>
                     <span className="w-24 text-right">Joined {timeAgo(r.createdAt)}</span>
                     <span className="w-24 text-right">

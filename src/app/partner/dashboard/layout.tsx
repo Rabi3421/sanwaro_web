@@ -3,6 +3,8 @@ import ViewAsBanner from '@/components/admin/ViewAsBanner';
 import { requireMembership } from '@/server/auth/roles';
 import { PARTNER_READY_PAGES, partnerNav, partnerNavFooter } from '@/config/navigation';
 import DashboardShell from './DashboardShell';
+import { getSalonPlan } from '@/server/subscription';
+import { statusLabel } from '@/lib/plans';
 
 export default async function PartnerDashboardLayout({
   children,
@@ -12,6 +14,7 @@ export default async function PartnerDashboardLayout({
     '/partner/dashboard'
   );
 
+  const plan = statusLabel(await getSalonPlan(membership.salonId));
   const until = user.viewAsUntil
     ? new Intl.DateTimeFormat('en-IN', {
         hour: 'numeric',
@@ -36,6 +39,7 @@ export default async function PartnerDashboardLayout({
         userName={user.name ?? ''}
         userPhone={user.phone}
         viewOnly={!!membership.viewOnly}
+        plan={plan}
       >
         {children}
       </DashboardShell>

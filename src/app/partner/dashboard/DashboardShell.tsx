@@ -24,6 +24,8 @@ interface Props {
   userName: string;
   userPhone: string;
   viewOnly: boolean;
+  /** Trial countdown or plan, shown in the top bar. */
+  plan?: { text: string; tone: 'ok' | 'warn' | 'bad' };
   children: React.ReactNode;
 }
 
@@ -38,6 +40,7 @@ export default function DashboardShell({
   userName,
   userPhone,
   viewOnly,
+  plan,
   children,
 }: Props) {
   const [collapsed, setCollapsed] = useState(false);
@@ -141,6 +144,24 @@ export default function DashboardShell({
           <SalonSwitcher salon={salon} salons={salons} disabled={viewOnly} />
 
           <div className="ml-auto flex items-center gap-1 md:gap-2">
+            {plan && (
+              <Link
+                href="/partner/dashboard/plan"
+                className={cn(
+                  'inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-bold md:text-sm',
+                  plan.tone === 'ok' && 'bg-success-soft text-success-foreground',
+                  plan.tone === 'warn' && 'bg-warning-soft text-warning-foreground',
+                  plan.tone === 'bad' && 'bg-danger-soft text-danger-foreground'
+                )}
+                title="Plan & billing"
+              >
+                <Icon
+                  name={plan.tone === 'bad' ? 'ExclamationTriangleIcon' : 'SparklesIcon'}
+                  size={16}
+                />
+                {plan.text}
+              </Link>
+            )}
             <span
               className="relative rounded-lg p-2 text-muted-foreground"
               title="Notifications · coming soon"

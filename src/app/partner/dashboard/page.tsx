@@ -2,6 +2,8 @@ import type React from 'react';
 import Link from 'next/link';
 import Card, { CardHeader } from '@/components/ui/Card';
 import Icon from '@/components/ui/AppIcon';
+import TrialCard from '@/components/plan/TrialCard';
+import { getSalonPlan } from '@/server/subscription';
 import { Input } from '@/components/ui/Field';
 import { BarList, ColumnChart, DonutChart } from '@/components/charts/Charts';
 import { requireMembership } from '@/server/auth/roles';
@@ -53,7 +55,7 @@ export default async function BusinessSummary({
   const today = todayIST();
   const { from, to } = summaryRange(today, sp.from, sp.to);
 
-  const [s, [setup]] = await Promise.all([
+  const [s, [setup], plan] = await Promise.all([
     getSummary(membership.salonId, from, to),
     sql<{ team: number; services: number; city: string }[]>`
       select s.city,
@@ -61,6 +63,7 @@ export default async function BusinessSummary({
         (select count(*)::int from salon_members m where m.salon_id = s.id and m.active
            and m.removed_at is null and m.role <> 'OWNER') as team
       from salons s where s.id = ${membership.salonId}`,
+    getSalonPlan(membership.salonId),
   ]);
 
   const presets = [
@@ -96,6 +99,12 @@ export default async function BusinessSummary({
             {membership.salonName} is live 🎉
           </h2>
           <p className="mt-2 text-white/80">Your account is ready. Here’s what to do next.</p>
+        </div>
+      )}
+
+      {(plan.state !== 'ACTIVE' || plan.daysLeft <= 7) && (
+        <div className="mb-8">
+          <TrialCard s={plan} compact />
         </div>
       )}
 

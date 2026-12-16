@@ -145,6 +145,7 @@ export const partnerNav: PartnerNavItem[] = [
 
 /** Pinned to the bottom of the sidebar. */
 export const partnerNavFooter: PartnerNavItem[] = [
+  { label: 'Plan & billing', href: '/partner/dashboard/plan', icon: 'CreditCardIcon' },
   { label: 'Business profile', href: '/partner/dashboard/profile', icon: 'BuildingStorefrontIcon' },
   { label: 'Settings', href: '/partner/dashboard/settings', icon: 'Cog6ToothIcon' },
 ];
@@ -172,6 +173,7 @@ export const PARTNER_READY_PAGES = [
   '/partner/dashboard/customers',
   '/partner/dashboard/staff',
   '/partner/dashboard/schedule',
+  '/partner/dashboard/plan',
   '/partner/dashboard/pay',
   '/partner/dashboard/analytics',
   '/partner/dashboard/profile',

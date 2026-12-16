@@ -7,6 +7,7 @@ import { audit } from './audit';
 import type { SessionUser } from './auth/session';
 import { getApplication } from './applications';
 import { ensureCategory } from './menu';
+import { startTrial } from './subscription';
 
 export type ReviewResult = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -212,6 +213,8 @@ export async function approveApplication(
 
       await tx`insert into salon_members (salon_id, user_id, role, display_name)
                values (${salon.id}, ${userId}, 'OWNER', ${app.ownerName})`;
+      // The salon is live: its 30-day free trial of Pro starts now.
+      await startTrial(tx, salon.id, reviewer.id);
 
       await tx`
         update salon_applications set status = 'APPROVED', salon_id = ${salon.id}, reviewer_id = ${reviewer.id},

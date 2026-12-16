@@ -10,6 +10,9 @@ import { formatPhone } from '@/server/phone';
 import { formatDateTime, timeAgo } from '@/lib/datetime';
 import { inr } from '@/lib/pay';
 import SalonActions from './SalonActions';
+import TrialCard from '@/components/plan/TrialCard';
+import { getSalonPlan, subscriptionHistory } from '@/server/subscription';
+import { PLANS } from '@/lib/plans';
 
 export const metadata = { title: 'Salon' };
 
@@ -27,7 +30,11 @@ export default async function AdminSalonPage({ params }: { params: Promise<{ id:
   await requirePlatformRole(['SUPER_ADMIN'], `/admin/salons/${id}`);
   const salon = await getSalonAdmin(id);
   if (!salon) notFound();
-  const activity = await recentActivity({ salonId: id });
+  const [activity, plan, subEvents] = await Promise.all([
+    recentActivity({ salonId: id }),
+    getSalonPlan(id),
+    subscriptionHistory(id),
+  ]);
   const suspended = salon.status === 'SUSPENDED';
 
   return (
@@ -91,6 +98,35 @@ export default async function AdminSalonPage({ params }: { params: Promise<{ id:
             </p>
           </div>
         ))}
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <TrialCard s={plan} />
+        <Card>
+          <CardHeader title="Plan history" />
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {subEvents.map((e) => (
+              <li key={e.id} className="flex justify-between gap-3 py-2">
+                <span>
+                  <span className="font-semibold text-foreground">
+                    {e.kind.replace(/_/g, ' ').toLowerCase()}
+                  </span>
+                  {e.plan && <span className="text-muted-foreground"> · {PLANS[e.plan].name}</span>}
+                  {e.amount !== null && (
+                    <span className="text-muted-foreground"> · ₹{e.amount}</span>
+                  )}
+                  {e.note && <span className="block text-xs text-muted-foreground">{e.note}</span>}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {timeAgo(e.createdAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Extending trials and giving free months come in a later phase.
+          </p>
+        </Card>
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
