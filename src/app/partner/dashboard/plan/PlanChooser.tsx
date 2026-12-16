@@ -5,7 +5,14 @@ import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Icon from '@/components/ui/AppIcon';
-import { PLANS, type BillingCycle, type PlanKey, type SubState, type TermQuote } from '@/lib/plans';
+import {
+  PLANS,
+  type BillingCycle,
+  type PlanKey,
+  type SubState,
+  type TermQuote,
+  type UpgradeQuote,
+} from '@/lib/plans';
 import { cn } from '@/lib/cn';
 import { confirmCheckoutAction, startCheckoutAction } from './actions';
 
@@ -65,7 +72,11 @@ export default function PlanChooser({
   enabled,
   live,
   salonName,
+  upgrade,
+  nextPlan,
 }: {
+  upgrade: UpgradeQuote;
+  nextPlan: { plan: PlanKey; from: string } | null;
   quotes: Quotes;
   current: PlanKey | null;
   state: SubState;
@@ -80,11 +91,11 @@ export default function PlanChooser({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  async function pay(plan: PlanKey) {
+  async function pay(plan: PlanKey, isUpgrade = false) {
     setError(null);
     setDone(null);
     setBusy(plan);
-    const start = await startCheckoutAction(plan, cycle);
+    const start = await startCheckoutAction(plan, cycle, isUpgrade);
     if (!start.ok) {
       setBusy(null);
       setError(start.error);
@@ -121,7 +132,7 @@ export default function PlanChooser({
           );
         else
           setDone(
-            `Payment received. ${PLANS[res.plan].name} is paid until ${res.periodEnd ? day(res.periodEnd) : ''}. Your receipt is under Payments.`
+            `Payment received. ${isUpgrade ? 'You’re on Pro now, paid' : `${PLANS[res.plan].name} is paid`} until ${res.periodEnd ? day(res.periodEnd) : ''}. Your receipt is under Payments, and we’ve emailed it to you.`
           );
         router.refresh();
       },
@@ -196,6 +207,29 @@ export default function PlanChooser({
         </p>
       )}
 
+      {nextPlan && (
+        <p className="mt-4 rounded-xl bg-muted px-4 py-3 text-sm text-foreground">
+          {PLANS[nextPlan.plan].name} is paid for and starts on <b>{day(nextPlan.from)}</b>, when
+          your current term ends.
+        </p>
+      )}
+      {enabled && upgrade.ok && (
+        <Card className="mt-4 flex flex-wrap items-center justify-between gap-4 border-primary">
+          <div>
+            <p className="font-display text-xl font-semibold text-foreground">Upgrade to Pro now</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Pay the difference for the {upgrade.days} days of Basic you’ve already paid for, and
+              they become Pro days, still paid until {day(upgrade.until)}.
+            </p>
+          </div>
+          <Button disabled={busy !== null} onClick={() => pay('PRO', true)}>
+            {busy === 'PRO'
+              ? 'Opening payment…'
+              : `Upgrade · ₹${upgrade.amount.toLocaleString('en-IN')}`}
+          </Button>
+        </Card>
+      )}
+
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         {(['BASIC', 'PRO'] as PlanKey[]).map((k) => {
           const p = PLANS[k];
@@ -268,9 +302,11 @@ export default function PlanChooser({
               <div className="mt-auto space-y-2">
                 {enabled && q.ok && (
                   <p className="text-xs text-muted-foreground">
-                    {state === 'TRIAL' && !current
-                      ? `Starts ${day(q.start)} when your trial ends · paid until ${day(q.end)}`
-                      : `Paid until ${day(q.end)}`}
+                    {q.kind === 'DOWNGRADE_SCHEDULED'
+                      ? `Pro carries on until ${day(q.start)}, then Basic until ${day(q.end)}. Above ${p.maxStaff} staff or front desk accounts are paused then; you choose who stays.`
+                      : state === 'TRIAL' && !current
+                        ? `Starts ${day(q.start)} when your trial ends · paid until ${day(q.end)}`
+                        : `Paid until ${day(q.end)}`}
                   </p>
                 )}
                 {enabled && !q.ok && <p className="text-xs text-muted-foreground">{q.reason}</p>}
@@ -286,7 +322,9 @@ export default function PlanChooser({
                       : `Choose ${p.name} · coming soon`
                     : busy === k
                       ? 'Opening payment…'
-                      : `${renew ? 'Renew' : 'Choose'} ${p.name} · ₹${(q.ok ? q.amount : 0).toLocaleString('en-IN')}`}
+                      : q.ok && q.kind === 'DOWNGRADE_SCHEDULED'
+                        ? `Switch to Basic from ${day(q.start)} · ₹${q.amount.toLocaleString('en-IN')}`
+                        : `${renew ? 'Renew' : 'Choose'} ${p.name} · ₹${(q.ok ? q.amount : 0).toLocaleString('en-IN')}`}
                 </Button>
               </div>
             </Card>

@@ -8,7 +8,7 @@ import { normalizeIndianPhone } from './phone';
 import { gstInside, splitAmount, type PosMode } from '@/lib/pos';
 import { pointsEarned, redeemProblem, type LoyaltyRules } from '@/lib/loyalty';
 import { getLoyaltyRules, lockPoints, recordSalePoints, rulesForPlan } from './loyalty';
-import { getEntitlements, proMessage } from './entitlements';
+import { getEntitlements, newWorkBlocked, proMessage } from './entitlements';
 import { qtyUnit } from '@/lib/products';
 import { memberDiscount } from '@/lib/packages';
 import { splitOffer } from '@/lib/offers';
@@ -173,6 +173,11 @@ export async function createSale(
   const parsed = saleInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const d = parsed.data;
+  // Once the plan has run out, only bookings already made can be billed.
+  if (d.mode !== 'SETTLE') {
+    const ended = await newWorkBlocked(salonId);
+    if (ended) return ended;
+  }
 
   if (d.mode === 'SELL' && d.lines.some((l) => l.kind === 'SERVICE'))
     return { ok: false, error: 'Counter sales are for products only. Use Walk-in for services.' };

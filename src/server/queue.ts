@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { sql } from './db';
+import { newWorkBlocked } from './entitlements';
 import { randomToken } from './crypto';
 import { normalizeIndianPhone } from './phone';
 import { audit } from './audit';
@@ -129,6 +130,8 @@ export async function addWalkIn(
   const parsed = walkInInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const d = parsed.data;
+  const ended = await newWorkBlocked(salonId);
+  if (ended) return ended;
 
   let phone: string | null = null;
   if (d.phone) {

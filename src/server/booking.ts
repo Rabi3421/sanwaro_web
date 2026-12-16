@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { sql } from './db';
+import { takingNew } from './subscription';
 import { audit } from './audit';
 import { appUrl, sendSms } from './notify';
 import { offBlocks } from './schedule';
@@ -69,7 +70,7 @@ export async function listNearby(opts: {
            (select min(price) from services where salon_id = s.id and active)::int as "fromPrice",
            exists (select 1 from salon_members m join users u on u.id = m.user_id
                    where m.salon_id = s.id and m.active and m.removed_at is null
-                     and m.serves_customers and u.status = 'ACTIVE') as bookable
+                     and m.serves_customers and u.status = 'ACTIVE') and ${takingNew(sql`s.id`)} as bookable
     from salons s, here
     where s.status = 'ACTIVE' and s.location is not null
       and ST_DWithin(s.location, here.g, ${RADIUS_KM * 1000})
@@ -192,7 +193,7 @@ export async function bookableStylists(salonId: string) {
     select m.user_id as id, split_part(coalesce(m.display_name, u.name, 'Stylist'), ' ', 1) as name
     from salon_members m join users u on u.id = m.user_id
     where m.salon_id = ${salonId} and m.active and m.removed_at is null and m.serves_customers
-      and u.status = 'ACTIVE'
+      and u.status = 'ACTIVE' and ${takingNew(sql`${salonId}::uuid`)}
     order by m.created_at`;
 }
 
@@ -212,7 +213,7 @@ export async function salonForBooking(salonId: string) {
   >`
     select id, name, slug, phone, to_char(opens_at, 'HH24:MI') as "opensAt",
            to_char(closes_at, 'HH24:MI') as "closesAt", weekly_off::int[] as "weeklyOff"
-    from salons where id = ${salonId} and status = 'ACTIVE'`;
+    from salons where id = ${salonId} and status = 'ACTIVE' and ${takingNew(sql`${salonId}::uuid`)}`;
   return s ?? null;
 }
 

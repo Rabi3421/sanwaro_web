@@ -22,13 +22,22 @@ export interface Entitlements {
   pro: boolean;
   rules: PlanRules;
   historyDays: number | null;
+  /** New bookings, walk-ins and sales: off once the plan has run out (after grace). */
+  canTakeNew: boolean;
 }
 
 export const getEntitlements = cache(async (salonId: string): Promise<Entitlements> => {
   const p = await getSalonPlan(salonId);
   const pro = p.access === 'PRO';
   const rules = PLANS[pro ? 'PRO' : 'BASIC'];
-  return { state: p.state, access: p.access, pro, rules, historyDays: rules.historyDays };
+  return {
+    state: p.state,
+    access: p.access,
+    pro,
+    rules,
+    historyDays: rules.historyDays,
+    canTakeNew: p.access !== null,
+  };
 });
 
 export const proMessage = (f: ProFeature) =>
@@ -58,4 +67,14 @@ export function historyFloor(e: Entitlements, today: string): string | null {
 export function clampFrom(from: string | null, floor: string | null): string | null {
   if (!floor) return from;
   return !from || from < floor ? floor : from;
+}
+
+export const PLAN_ENDED =
+  'Your Sanwaro plan has ended, so new bookings, walk-ins and sales are paused. Existing bookings still work. Choose a plan in Plan & billing to switch everything back on.';
+
+/** null while the salon can take new work, else an error result for an action to return. */
+export async function newWorkBlocked(
+  salonId: string
+): Promise<{ ok: false; error: string } | null> {
+  return (await getEntitlements(salonId)).canTakeNew ? null : { ok: false, error: PLAN_ENDED };
 }

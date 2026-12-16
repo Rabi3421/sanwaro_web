@@ -8,6 +8,7 @@ import { audit } from './audit';
 import { ACTIVATION_HOURS, mailStaffInvite } from './onboarding-mail';
 import { isEmail } from '@/lib/staff';
 import { getEntitlements } from './entitlements';
+import { syncTeam } from './subscription';
 
 export type StaffRole = 'RECEPTION' | 'STAFF';
 import type { PayType } from '@/lib/pay';
@@ -30,6 +31,9 @@ export interface StaffMember {
   hasPin: boolean;
   active: boolean;
   removedAt: Date | null;
+  /** Paused because the plan allows fewer people (back on Pro). */
+  planPaused: boolean;
+  planKeep: boolean;
   lastLoginAt: Date | null;
   addedAt: Date;
 }
@@ -110,7 +114,7 @@ export async function teamAllowance(salonId: string) {
   const e = await getEntitlements(salonId);
   const [{ n }] = await sql<{ n: number }[]>`
     select count(*)::int as n from salon_members
-    where salon_id = ${salonId} and role <> 'OWNER' and removed_at is null`;
+    where salon_id = ${salonId} and role <> 'OWNER' and removed_at is null and active`;
   return {
     used: n,
     max: e.rules.maxStaff,
@@ -128,6 +132,7 @@ export async function listStaff(salonId: string): Promise<StaffMember[]> {
            m.commission_pct::float8 as "commissionPct",
            m.pay_type as "payType", m.monthly_salary as "monthlySalary", m.staff_code as "staffCode",
            (m.pin_hash is not null) as "hasPin", m.active, m.removed_at as "removedAt",
+           m.plan_paused as "planPaused", m.plan_keep as "planKeep",
            u.last_login_at as "lastLoginAt", m.created_at as "addedAt"
     from salon_members m join users u on u.id = m.user_id
     where m.salon_id = ${salonId} and m.role <> 'OWNER'
@@ -330,7 +335,7 @@ async function teamRuleProblem(
   if (exceptUserId === '') return null;
   const [{ n }] = await sql<{ n: number }[]>`
     select count(*)::int as n from salon_members
-    where salon_id = ${salonId} and role <> 'OWNER' and removed_at is null
+    where salon_id = ${salonId} and role <> 'OWNER' and removed_at is null and active
       and (${exceptUserId}::uuid is null or user_id <> ${exceptUserId}::uuid)`;
   if (n >= e.rules.maxStaff)
     return {
@@ -475,4 +480,38 @@ export async function setTeamCanDiscount(salonId: string, actorId: string, on: b
     meta: { on },
   });
   return { ok: true as const };
+}
+
+/**
+ * On Basic: the owner picks which service staff keep working (up to Basic’s limit). Everyone
+ * else is paused until the salon is on Pro again; nobody is removed.
+ */
+export async function chooseBasicTeam(
+  salonId: string,
+  actorId: string,
+  keep: unknown
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const e = await getEntitlements(salonId);
+  if (e.pro) return { ok: false, error: 'On Pro everyone can work. Nothing to choose.' };
+  if (
+    !Array.isArray(keep) ||
+    keep.some((x) => typeof x !== 'string' || !/^[0-9a-f-]{36}$/i.test(x))
+  )
+    return { ok: false, error: 'Choose who stays.' };
+  const ids = [...new Set(keep as string[])];
+  if (ids.length > e.rules.maxStaff)
+    return { ok: false, error: `Basic allows up to ${e.rules.maxStaff} service staff.` };
+  const ok = await sql<{ userId: string }[]>`
+    select user_id as "userId" from salon_members
+    where salon_id = ${salonId} and role = 'STAFF' and removed_at is null and (active or plan_paused)
+      and user_id = any(${ids}::uuid[])`;
+  if (ok.length !== ids.length)
+    return { ok: false, error: 'Only service staff on your team can be chosen.' };
+  await sql.begin(async (tx) => {
+    await tx`update salon_members set plan_keep = (user_id = any(${ids}::uuid[]))
+             where salon_id = ${salonId} and role <> 'OWNER'`;
+    await syncTeam(tx, salonId, e.access);
+  });
+  await audit({ actorId, action: 'staff.basic_team_chosen', salonId, meta: { keep: ids } });
+  return { ok: true };
 }

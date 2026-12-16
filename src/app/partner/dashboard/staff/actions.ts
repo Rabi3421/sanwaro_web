@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireMembership } from '@/server/auth/roles';
 import {
   addStaff,
+  chooseBasicTeam,
   inviteStaff,
   removeStaff,
   resetPin,
@@ -60,5 +61,13 @@ export async function setTeamDiscountAction(on: boolean) {
   const res = await setTeamCanDiscount(salonId, actorId, on === true);
   revalidatePath('/partner/dashboard/staff');
   revalidatePath('/staff/billing');
+  return res;
+}
+
+/** On Basic: which service staff keep working (the rest are paused until Pro). */
+export async function chooseBasicTeamAction(keep: string[]) {
+  const { salonId, actorId } = await owner();
+  const res = await chooseBasicTeam(salonId, actorId, keep);
+  revalidatePath('/partner/dashboard', 'layout');
   return res;
 }

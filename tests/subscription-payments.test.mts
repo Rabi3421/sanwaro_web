@@ -242,11 +242,15 @@ await rolledBack(async (sql) => {
   )
     fail('idempotent');
 
-  // 5) Switching to Basic while Pro is paid ahead: refused before any order is made.
-  const n0 = orders.length;
-  const sw2: any = await PAY.startCheckout(S, u.id, 'BASIC', 'MONTHLY');
-  console.log('switch:', sw2.error);
-  if (sw2.ok || orders.length !== n0) fail('switch refused');
+  // 5) Choosing Basic while Pro is paid ahead: since phase 4 that buys Basic from the end of Pro.
+  const sw2 = P.nextTerm((await SUB.getSalonPlan(S)).row, 'BASIC', 'MONTHLY');
+  console.log(
+    'basic after pro:',
+    sw2.ok && sw2.kind,
+    sw2.ok && sw2.start === p1.period_end.toISOString()
+  );
+  if (!sw2.ok || sw2.kind !== 'DOWNGRADE_SCHEDULED' || sw2.start !== p1.period_end.toISOString())
+    fail('move down quote');
 
   // 6) Renew Pro yearly: first try fails, the retry is "authorized" and gets captured.
   const c2: any = await PAY.startCheckout(S, u.id, 'PRO', 'YEARLY');

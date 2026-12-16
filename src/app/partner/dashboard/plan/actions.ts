@@ -10,9 +10,9 @@ async function owner() {
   return { salonId: membership.salonId, userId: user.id };
 }
 
-export async function startCheckoutAction(plan: unknown, cycle: unknown) {
+export async function startCheckoutAction(plan: unknown, cycle: unknown, upgrade?: boolean) {
   const o = await owner();
-  return startCheckout(o.salonId, o.userId, plan, cycle);
+  return startCheckout(o.salonId, o.userId, plan, cycle, upgrade === true ? 'UPGRADE' : 'TERM');
 }
 
 export async function confirmCheckoutAction(input: {

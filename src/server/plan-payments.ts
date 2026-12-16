@@ -2,7 +2,8 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { sql } from './db';
 import { adminAlertRecipients, appUrl, sendEmail } from './notify';
-import { getSalonPlan, startTrial } from './subscription';
+import { getSalonPlan, settlePending, startTrial } from './subscription';
+import { mailPlanPaid } from './plan-mail';
 import {
   capturePayment,
   checkoutSignatureOk,
@@ -15,6 +16,7 @@ import {
   PLANS,
   PLAN_VERSION,
   nextTerm,
+  upgradeQuote,
   type BillingCycle,
   type PlanKey,
   type SubscriptionRow,
@@ -52,14 +54,26 @@ export async function startCheckout(
   salonId: string,
   userId: string,
   plan: unknown,
-  cycle: unknown
+  cycle: unknown,
+  kind: 'TERM' | 'UPGRADE' = 'TERM'
 ): Promise<CheckoutStart | Fail> {
   const c = razorpayConfig();
   if (!c) return fail('Online payment isn’t switched on yet.');
-  if (!isPlan(plan) || !isCycle(cycle)) return fail('Choose a plan.');
   const s = await getSalonPlan(salonId);
-  const q = nextTerm(s.row, plan, cycle);
-  if (!q.ok) return fail(q.reason);
+  let q: { amount: number };
+  if (kind === 'UPGRADE') {
+    const u = upgradeQuote(s.row);
+    if (!u.ok) return fail(u.reason);
+    plan = 'PRO';
+    cycle = u.cycle;
+    q = u;
+  } else {
+    if (!isPlan(plan) || !isCycle(cycle)) return fail('Choose a plan.');
+    const t = nextTerm(s.row, plan, cycle);
+    if (!t.ok) return fail(t.reason);
+    q = t;
+  }
+  if (!isPlan(plan) || !isCycle(cycle)) return fail('Choose a plan.');
   const [{ n }] = await sql<{ n: number }[]>`
     select count(*)::int as n from subscription_payments
     where salon_id = ${salonId} and created_at > now() - interval '10 minutes'`;
@@ -68,7 +82,7 @@ export async function startCheckout(
   const id = randomUUID();
   let orderId: string;
   try {
-    const order = await createOrder(q.amount * 100, id, { salon_id: salonId, plan, cycle });
+    const order = await createOrder(q.amount * 100, id, { salon_id: salonId, plan, cycle, kind });
     orderId = order.id;
   } catch (e) {
     console.error('razorpay order failed', e);
@@ -76,9 +90,9 @@ export async function startCheckout(
   }
   await sql`
     insert into subscription_payments (id, salon_id, plan, billing_cycle, amount, live, order_id,
-                                       plan_version, created_by)
+                                       plan_version, created_by, kind)
     values (${id}, ${salonId}, ${plan}, ${cycle}, ${q.amount}, ${c.live}, ${orderId},
-            ${PLAN_VERSION}, ${userId})`;
+            ${PLAN_VERSION}, ${userId}, ${kind})`;
   const [u] = await sql<{ name: string | null; email: string | null; phone: string | null }[]>`
     select name, email, phone from users where id = ${userId}`;
   return {
@@ -86,7 +100,10 @@ export async function startCheckout(
     keyId: c.keyId,
     orderId,
     amount: q.amount * 100,
-    description: `${PLANS[plan].name} · ${cycle === 'YEARLY' ? '1 year' : '1 month'}`,
+    description:
+      kind === 'UPGRADE'
+        ? 'Upgrade to Pro'
+        : `${PLANS[plan].name} · ${cycle === 'YEARLY' ? '1 year' : '1 month'}`,
     prefill: {
       name: u?.name ?? undefined,
       email: u?.email ?? undefined,
@@ -150,6 +167,7 @@ interface PayRow {
   status: string;
   createdBy: string | null;
   periodEnd: Date | null;
+  kind: 'TERM' | 'UPGRADE';
 }
 
 /**
@@ -161,10 +179,12 @@ export async function applyPayment(
   p: Pick<RzpPayment, 'id' | 'amount' | 'currency' | 'method'>
 ): Promise<PaidResult | Fail> {
   let review: { salonId: string; reason: string } | null = null;
+  let switchFrom: string | null = null;
+  let paidMail: Parameters<typeof mailPlanPaid>[0] | null = null;
   const res = await sql.begin(async (tx): Promise<PaidResult | Fail> => {
     const [row] = await tx<PayRow[]>`
       select id, salon_id as "salonId", plan, billing_cycle as cycle, amount, status,
-             created_by as "createdBy", period_end as "periodEnd"
+             created_by as "createdBy", period_end as "periodEnd", kind
       from subscription_payments where order_id = ${orderId} for update`;
     if (!row) return fail('Payment not found.');
     if (row.status === 'PAID' || row.status === 'NEEDS_REVIEW')
@@ -195,30 +215,64 @@ export async function applyPayment(
     if (p.amount !== row.amount * 100 || (p.currency ?? 'INR') !== 'INR')
       return needsReview(`Amount paid (${p.amount / 100} ${p.currency}) differs from the order.`);
 
-    let [sub] = await tx<SubscriptionRow[]>`
-      select trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt", plan,
-             billing_cycle as "billingCycle", paid_until as "paidUntil", pending_plan as "pendingPlan"
-      from salon_subscriptions where salon_id = ${row.salonId} for update`;
+    const loadSub = async () =>
+      (
+        await tx<SubscriptionRow[]>`
+          select trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt", plan,
+                 billing_cycle as "billingCycle", paid_until as "paidUntil",
+                 pending_plan as "pendingPlan", pending_from as "pendingFrom"
+          from salon_subscriptions where salon_id = ${row.salonId} for update`
+      )[0];
+    let sub = await loadSub();
     if (!sub) {
       await startTrial(tx, row.salonId, null);
-      [sub] = await tx<SubscriptionRow[]>`
-        select trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt", plan,
-               billing_cycle as "billingCycle", paid_until as "paidUntil", pending_plan as "pendingPlan"
-        from salon_subscriptions where salon_id = ${row.salonId} for update`;
+      sub = await loadSub();
     }
-    const q = nextTerm(sub, row.plan, row.cycle);
-    if (!q.ok) return needsReview(q.reason);
-
-    await tx`
-      update salon_subscriptions
-      set plan = ${row.plan}, billing_cycle = ${row.cycle}, paid_until = ${q.end},
-          pending_plan = null, updated_at = now()
-      where salon_id = ${row.salonId}`;
-    await tx`
-      insert into subscription_events (salon_id, kind, plan, amount, note, actor_id)
-      values (${row.salonId}, ${q.kind}, ${row.plan}, ${row.amount},
-              ${`Paid online${p.method ? ` (${p.method})` : ''} · ${row.cycle === 'YEARLY' ? 'yearly' : 'monthly'} · until ${day(q.end)}`},
-              ${row.createdBy})`;
+    if (sub.pendingFrom && new Date(sub.pendingFrom).getTime() <= Date.now()) {
+      await settlePending(tx, row.salonId);
+      sub = await loadSub();
+    }
+    const cycleWord = row.cycle === 'YEARLY' ? 'yearly' : 'monthly';
+    const via = `Paid online${p.method ? ` (${p.method})` : ''}`;
+    let q: { start: string; end: string };
+    if (row.kind === 'UPGRADE') {
+      const u = upgradeQuote(sub);
+      if (!u.ok) return needsReview(u.reason);
+      q = { start: u.from, end: u.until };
+      await tx`update salon_subscriptions set plan = 'PRO', updated_at = now()
+               where salon_id = ${row.salonId}`;
+      await tx`
+        insert into subscription_events (salon_id, kind, plan, amount, note, actor_id)
+        values (${row.salonId}, 'UPGRADED', 'PRO', ${row.amount},
+                ${`${via} · Basic to Pro for ${u.days} days · until ${day(u.until)}`}, ${row.createdBy})`;
+    } else {
+      const t = nextTerm(sub, row.plan, row.cycle);
+      if (!t.ok) return needsReview(t.reason);
+      q = t;
+      if (sub.pendingPlan) {
+        // Basic already waits for the end of Pro: this adds to the Basic time.
+        await tx`update salon_subscriptions set paid_until = ${t.end}, billing_cycle = ${row.cycle},
+                 updated_at = now() where salon_id = ${row.salonId}`;
+        switchFrom = new Date(sub.pendingFrom!).toISOString();
+      } else if (t.kind === 'DOWNGRADE_SCHEDULED') {
+        await tx`
+          update salon_subscriptions
+          set pending_plan = ${row.plan}, pending_from = ${t.start}, paid_until = ${t.end},
+              billing_cycle = ${row.cycle}, updated_at = now()
+          where salon_id = ${row.salonId}`;
+        switchFrom = t.start;
+      } else
+        await tx`
+          update salon_subscriptions
+          set plan = ${row.plan}, billing_cycle = ${row.cycle}, paid_until = ${t.end},
+              pending_plan = null, pending_from = null, updated_at = now()
+          where salon_id = ${row.salonId}`;
+      await tx`
+        insert into subscription_events (salon_id, kind, plan, amount, note, actor_id)
+        values (${row.salonId}, ${t.kind}, ${row.plan}, ${row.amount},
+                ${`${via} · ${cycleWord} · ${switchFrom ? `from ${day(switchFrom)} ` : ''}until ${day(t.end)}`},
+                ${row.createdBy})`;
+    }
     // Receipt numbers run SW-2027-000001, 000002… per year, with no gaps: one at a time.
     await tx`select pg_advisory_xact_lock(hashtext('sanwaro_plan_receipt'))`;
     const [{ receiptNo }] = await tx<{ receiptNo: string }[]>`
@@ -233,6 +287,17 @@ export async function applyPayment(
           receipt_no = ${receiptNo}
       where id = ${row.id}
       returning period_end as "periodEnd"`;
+    paidMail = {
+      salonId: row.salonId,
+      paymentRowId: row.id,
+      kind: row.kind,
+      plan: row.plan,
+      amount: row.amount,
+      receiptNo,
+      start: q.start,
+      end: q.end,
+      switchFrom,
+    };
     return {
       ok: true,
       already: false,
@@ -243,6 +308,12 @@ export async function applyPayment(
     };
   });
   if (review) await alertReview(orderId, p.id, review);
+  const mail = paidMail as Parameters<typeof mailPlanPaid>[0] | null;
+  if (mail) {
+    // Match the team to the new plan now (a Pro upgrade brings paused people back).
+    await getSalonPlan(mail.salonId).catch((e) => console.error('plan refresh failed', e));
+    await mailPlanPaid(mail).catch((e) => console.error('payment email failed', e));
+  }
   return res;
 }
 
@@ -302,6 +373,7 @@ export interface PlanPayment {
   cycle: BillingCycle;
   amount: number;
   status: 'PAID' | 'NEEDS_REVIEW';
+  kind: 'TERM' | 'UPGRADE';
   live: boolean;
   receiptNo: string | null;
   method: string | null;
@@ -313,7 +385,7 @@ export interface PlanPayment {
 }
 
 const payCols = sql`
-  id, plan, billing_cycle as cycle, amount, status, live, receipt_no as "receiptNo", method,
+  id, plan, billing_cycle as cycle, amount, status, kind, live, receipt_no as "receiptNo", method,
   payment_id as "paymentId", order_id as "orderId", period_start as "periodStart",
   period_end as "periodEnd", paid_at as "paidAt"`;
 

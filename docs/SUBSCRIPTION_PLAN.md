@@ -55,10 +55,28 @@ Pitch_ (PDF, December 2026). Built in phases; each phase is approved before the 
    and open as a printable page. Test payments are marked “Test”. A production build ignores
    test keys unless `RAZORPAY_ALLOW_TEST=1`.
    Tests: `tests/subscription-payments.test.mts` (Razorpay’s API faked, real signatures).
-4. **Lifecycle** — grace period, expired-state rules (no new bookings or walk-ins; existing
-   ones honoured; customers just see “not taking online bookings”), renewals, upgrade with
-   proration, downgrade at term end (owner picks which staff stay active), reminder emails 7, 3
-   and 1 days before expiry with the salon’s real numbers, payment confirmations.
+4. **Lifecycle** — done.
+   - **Plan ended** (after the 3 grace days): no new online bookings (customers just see no
+     online booking, with no reason given), walk-ins, “+ Book” or new sales. Bookings already
+     made can still be billed (POS “settle”), and all data stays. A banner on every owner page
+     says so, with a “Choose a plan” button. One check: `newWorkBlocked` in
+     `src/server/entitlements.ts`; customer pages use `takingNew` in SQL.
+   - **Upgrade** Basic → Pro: pay the price difference, day by day, for the Basic days already
+     paid (e.g. 15 days on monthly = ₹50). The paid-until date stays the same. Takes effect at once.
+   - **Move down** Pro → Basic: paying for Basic while Pro is paid ahead buys Basic from the end
+     of Pro (`pending_plan` / `pending_from`). The switch happens by itself on that date.
+   - **Team on Basic** (and when a plan has ended): front desk accounts and service staff over 5
+     are paused, not removed (inactive, `plan_paused`): they can’t sign in or take bookings, and
+     their history stays. The longest-serving stay by default; the owner chooses who stays on the
+     Team page (“Who works on Basic”). On Pro everyone comes back. `syncTeam` runs whenever the
+     plan changes.
+   - **Emails to owners**: 7, 3 and 1 days before the trial or term ends (one email; a salon first
+     seen at 2 days gets only the 3-day one), when it ends (grace) and when new bookings pause,
+     with the salon’s last 30 days of numbers; each once per term (`subscription_notices`). A
+     payment confirmation with the receipt link after every payment.
+   - **Scheduler**: `/api/whatsapp/dispatch` (every 5 minutes, `CRON_SECRET`) now also runs
+     `runPlanReminders`, which also catches up salons nobody has opened.
+     Tests: `tests/subscription-lifecycle.test.mts`.
 5. **Super admin controls** — subscriptions overview (trials, Basic, Pro, MRR, conversion,
    failed renewals), extend a trial, give free months, cancel, record refunds, audit trail.
 6. **Testing and launch** — end-to-end tests with a payment sandbox, security review,

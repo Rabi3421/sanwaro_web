@@ -37,7 +37,12 @@ export default async function PlanReceiptPage({ params }: { params: Promise<{ id
     ['Paid on', day(r.paidAt)],
     ['Salon', r.salonName],
     ...(r.address ? ([['Address', r.address]] as [string, string][]) : []),
-    ['Plan', `Sanwaro ${PLANS[r.plan].name} · ${r.cycle === 'YEARLY' ? 'yearly' : 'monthly'}`],
+    [
+      'Plan',
+      r.kind === 'UPGRADE'
+        ? 'Upgrade from Basic to Pro'
+        : `Sanwaro ${PLANS[r.plan].name} · ${r.cycle === 'YEARLY' ? 'yearly' : 'monthly'}`,
+    ],
     ['Covers', `${day(r.periodStart!)} – ${day(r.periodEnd!)}`],
     ['Paid by', r.method ? (METHOD[r.method] ?? r.method) : 'Online'],
     ['Razorpay payment ID', r.paymentId ?? '—'],

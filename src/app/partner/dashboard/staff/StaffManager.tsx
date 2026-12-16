@@ -43,6 +43,8 @@ export interface StaffRow {
   staffCode: string | null;
   hasPin: boolean;
   removed: boolean;
+  /** Paused because Basic allows fewer people; back on Pro. */
+  planPaused: boolean;
   lastLoginAt: string | null;
 }
 
@@ -84,7 +86,10 @@ export default function StaffManager({
   staff,
   teamCanDiscount,
   allowance,
+  planPicker,
 }: {
+  /** On Basic with too many people: who keeps working (server-rendered). */
+  planPicker?: React.ReactNode;
   salonName: string;
   staff: StaffRow[];
   teamCanDiscount: boolean;
@@ -150,6 +155,8 @@ export default function StaffManager({
         </p>
       )}
 
+      {planPicker}
+
       {notice && (
         <p
           role="status"
@@ -195,6 +202,14 @@ export default function StaffManager({
                     <Badge tone={s.role === 'STAFF' ? 'primary' : 'neutral'}>
                       {roleLabel(s.role)}
                     </Badge>
+                    {s.planPaused && (
+                      <span
+                        className="text-xs font-semibold text-warning-foreground"
+                        title="Basic allows fewer people. They come back on Pro, or choose them in “Who works on Basic”."
+                      >
+                        Paused: not on your plan
+                      </span>
+                    )}
                     {!s.servesCustomers && (
                       <span className="text-xs text-muted-foreground">Doesn’t take customers</span>
                     )}

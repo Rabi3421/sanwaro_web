@@ -11,6 +11,7 @@ import {
   PLANS,
   TRIAL_DAYS,
   nextTerm,
+  upgradeQuote,
   type BillingCycle,
   type PlanKey,
   type TermQuote,
@@ -96,6 +97,8 @@ export default async function PlanPage() {
         enabled={paymentsEnabled()}
         live={paymentsLive()}
         salonName={membership.salonName}
+        upgrade={upgradeQuote(s.row, now)}
+        nextPlan={s.nextPlan}
       />
 
       <Card className="mt-8" padding="none">
@@ -205,7 +208,9 @@ export default async function PlanPage() {
                   <tr key={p.id}>
                     <td className="px-5 py-2.5 text-foreground">{day(p.paidAt)}</td>
                     <td className="px-3 py-2.5 text-foreground">
-                      {PLANS[p.plan].name} · {p.cycle === 'YEARLY' ? 'yearly' : 'monthly'}
+                      {p.kind === 'UPGRADE'
+                        ? 'Upgrade to Pro'
+                        : `${PLANS[p.plan].name} · ${p.cycle === 'YEARLY' ? 'yearly' : 'monthly'}`}
                       {!p.live && (
                         <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning-foreground">
                           Test

@@ -3,6 +3,7 @@ import { listStaff, teamAllowance } from '@/server/staff';
 import { formatPhone } from '@/server/phone';
 import { sql } from '@/server/db';
 import StaffManager from './StaffManager';
+import BasicTeamPicker from './BasicTeamPicker';
 
 export const metadata = { title: 'Staff' };
 
@@ -16,8 +17,25 @@ export default async function StaffPage() {
     teamAllowance(membership.salonId),
   ]);
 
+  // On Basic with more people than it allows: let the owner choose who keeps working.
+  const team = staff.filter((s) => !s.removedAt && (s.active || s.planPaused));
+  const picker =
+    !allowance.pro && team.some((s) => s.planPaused || s.role === 'RECEPTION') ? (
+      <BasicTeamPicker
+        max={allowance.max}
+        rows={team.map((s) => ({
+          userId: s.userId,
+          name: s.name,
+          jobTitle: s.jobTitle,
+          role: s.role as 'STAFF' | 'RECEPTION',
+          working: s.active,
+        }))}
+      />
+    ) : null;
+
   return (
     <StaffManager
+      planPicker={picker}
       salonName={membership.salonName}
       allowance={allowance}
       teamCanDiscount={!!rules?.allowed}
@@ -37,6 +55,7 @@ export default async function StaffPage() {
         staffCode: s.staffCode,
         hasPin: s.hasPin,
         removed: !!s.removedAt,
+        planPaused: s.planPaused,
         lastLoginAt: s.lastLoginAt ? s.lastLoginAt.toISOString() : null,
       }))}
     />

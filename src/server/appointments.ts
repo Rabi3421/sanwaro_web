@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { sql } from './db';
+import { newWorkBlocked } from './entitlements';
 import { audit } from './audit';
 import { randomToken } from './crypto';
 import { appUrl, sendSms } from './notify';
@@ -143,6 +144,8 @@ export async function ownerBook(
   const parsed = bookInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const d = parsed.data;
+  const ended = await newWorkBlocked(salonId);
+  if (ended) return ended;
 
   let phone: string | null = null;
   if (d.customer.type === 'NEW') {
