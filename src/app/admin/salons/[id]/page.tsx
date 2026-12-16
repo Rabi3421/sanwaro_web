@@ -13,6 +13,9 @@ import SalonActions from './SalonActions';
 import TrialCard from '@/components/plan/TrialCard';
 import { getSalonPlan, subscriptionHistory } from '@/server/subscription';
 import { PLANS } from '@/lib/plans';
+import { salonPaymentsAdmin } from '@/server/admin-plans';
+import PlanAdminButton from '@/components/admin/PlanAdminButton';
+import PaymentsTable from '@/components/admin/PaymentsTable';
 
 export const metadata = { title: 'Salon' };
 
@@ -30,10 +33,11 @@ export default async function AdminSalonPage({ params }: { params: Promise<{ id:
   await requirePlatformRole(['SUPER_ADMIN'], `/admin/salons/${id}`);
   const salon = await getSalonAdmin(id);
   if (!salon) notFound();
-  const [activity, plan, subEvents] = await Promise.all([
+  const [activity, plan, subEvents, payments] = await Promise.all([
     recentActivity({ salonId: id }),
     getSalonPlan(id),
     subscriptionHistory(id),
+    salonPaymentsAdmin(id),
   ]);
   const suspended = salon.status === 'SUSPENDED';
 
@@ -123,11 +127,24 @@ export default async function AdminSalonPage({ params }: { params: Promise<{ id:
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Extending trials and giving free months come in a later phase.
-          </p>
         </Card>
       </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {plan.state === 'TRIAL' &&
+          !(plan.row.paidUntil && new Date(plan.row.paidUntil) > new Date()) && (
+            <PlanAdminButton kind="extend" target={salon.id} />
+          )}
+        <PlanAdminButton kind="free" target={salon.id} />
+        {plan.state !== 'EXPIRED' && <PlanAdminButton kind="end" target={salon.id} />}
+      </div>
+      {payments.length > 0 && (
+        <Card className="mt-6" padding="none">
+          <div className="px-5 py-4">
+            <CardHeader title="Plan payments" />
+          </div>
+          <PaymentsTable rows={payments} showSalon={false} />
+        </Card>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>

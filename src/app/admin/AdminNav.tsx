@@ -14,6 +14,7 @@ const items = [
     superOnly: false,
   },
   { href: '/admin/salons', label: 'Salons', icon: 'BuildingStorefrontIcon', superOnly: true },
+  { href: '/admin/plans', label: 'Plans & payments', icon: 'BanknotesIcon', superOnly: true },
   { href: '/admin/users', label: 'Accounts', icon: 'UsersIcon', superOnly: true },
   { href: '/admin/emails', label: 'Emails', icon: 'EnvelopeIcon', superOnly: true },
   { href: '/admin/audit', label: 'Audit log', icon: 'ClipboardDocumentListIcon', superOnly: true },

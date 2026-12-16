@@ -77,8 +77,19 @@ Pitch_ (PDF, December 2026). Built in phases; each phase is approved before the 
    - **Scheduler**: `/api/whatsapp/dispatch` (every 5 minutes, `CRON_SECRET`) now also runs
      `runPlanReminders`, which also catches up salons nobody has opened.
      Tests: `tests/subscription-lifecycle.test.mts`.
-5. **Super admin controls** — subscriptions overview (trials, Basic, Pro, MRR, conversion,
-   failed renewals), extend a trial, give free months, cancel, record refunds, audit trail.
+5. **Super admin controls** — done. Super admin only; every change needs a reason and goes
+   into the salon’s plan history and the audit log (`src/server/admin-plans.ts`).
+   - **Admin → Plans & payments** (`/admin/plans`): salons on trial (and ending within 7 days),
+     paying Basic and Pro, in grace, ended; monthly plan value (yearly ÷ 12); trial → paid rate;
+     money received (live keys only; test payments shown apart; refunds). Lists: payments that
+     need a look, salons to follow up (with the owner’s phone), failed payments, recent payments.
+   - **On a salon’s page**: Extend trial (1–90 days, only when nothing is paid ahead; restarts
+     an ended trial), Give free time (Basic or Pro, 1–366 days, follows the same rules as paying;
+     giving Pro turns Basic days already paid into Pro), End plan now (with or without the 3 days
+     of grace), and its plan payments. Owners get an email for extra trial days and free time.
+   - **Refunds** are made in the Razorpay dashboard, then recorded here (partial or whole). A
+     payment held for review is either applied (plan given, receipt issued) or refunded whole.
+     Tests: `tests/subscription-admin.test.mts`.
 6. **Testing and launch** — end-to-end tests with a payment sandbox, security review,
    controlled release.
 

@@ -13,6 +13,13 @@ import {
   stopViewAs,
 } from '@/server/admin';
 import { mailTest } from '@/server/onboarding-mail';
+import {
+  approveHeldPayment,
+  endPlanNow,
+  extendTrial,
+  giveFreeTime,
+  recordRefund,
+} from '@/server/admin-plans';
 
 const superAdmin = () => requirePlatformRole(['SUPER_ADMIN']);
 
@@ -64,5 +71,42 @@ export async function sendTestEmailAction(to: string) {
     return { ok: false as const, error: 'Enter an email address.' };
   const res = await mailTest(email, me.id);
   revalidatePath('/admin/emails');
+  return res;
+}
+
+// ---------------------------------------------------------------- plans
+
+export async function extendTrialAction(salonId: string, days: number, reason: string) {
+  const res = await extendTrial(await superAdmin(), salonId, days, reason);
+  revalidatePath('/admin', 'layout');
+  return res;
+}
+
+export async function giveFreeTimeAction(
+  salonId: string,
+  plan: string,
+  days: number,
+  reason: string
+) {
+  const res = await giveFreeTime(await superAdmin(), salonId, plan, days, reason);
+  revalidatePath('/admin', 'layout');
+  return res;
+}
+
+export async function endPlanAction(salonId: string, skipGrace: boolean, reason: string) {
+  const res = await endPlanNow(await superAdmin(), salonId, skipGrace === true, reason);
+  revalidatePath('/admin', 'layout');
+  return res;
+}
+
+export async function recordRefundAction(paymentId: string, amount: number, reason: string) {
+  const res = await recordRefund(await superAdmin(), paymentId, amount, reason);
+  revalidatePath('/admin', 'layout');
+  return res;
+}
+
+export async function approvePaymentAction(paymentId: string, reason: string) {
+  const res = await approveHeldPayment(await superAdmin(), paymentId, reason);
+  revalidatePath('/admin', 'layout');
   return res;
 }

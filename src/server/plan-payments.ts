@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import type postgres from 'postgres';
 import { sql } from './db';
 import { adminAlertRecipients, appUrl, sendEmail } from './notify';
 import { getSalonPlan, settlePending, startTrial } from './subscription';
@@ -170,14 +171,76 @@ interface PayRow {
   kind: 'TERM' | 'UPGRADE';
 }
 
+type Tx = postgres.Sql | postgres.TransactionSql;
+
+/** The salon’s subscription row, locked for this transaction; a due move down is settled first. */
+export async function lockSubscription(tx: Tx, salonId: string): Promise<SubscriptionRow> {
+  const load = async () =>
+    (
+      await tx<SubscriptionRow[]>`
+        select trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt", plan,
+               billing_cycle as "billingCycle", paid_until as "paidUntil",
+               pending_plan as "pendingPlan", pending_from as "pendingFrom"
+        from salon_subscriptions where salon_id = ${salonId} for update`
+    )[0];
+  let sub = await load();
+  if (!sub) {
+    await startTrial(tx, salonId, null);
+    sub = await load();
+  }
+  if (sub.pendingFrom && new Date(sub.pendingFrom).getTime() <= Date.now()) {
+    await settlePending(tx, salonId);
+    sub = await load();
+  }
+  return sub;
+}
+
+/**
+ * Writes a term worked out by nextTerm (paid or given free): a normal term, more Basic after a
+ * waiting move down, or a move down that starts when Pro ends. Returns when Basic takes over, if
+ * that is waiting.
+ */
+export async function writeTerm(
+  tx: Tx,
+  salonId: string,
+  sub: SubscriptionRow,
+  plan: PlanKey,
+  cycle: BillingCycle,
+  t: { start: string; end: string; kind: string }
+): Promise<string | null> {
+  if (sub.pendingPlan) {
+    // Basic already waits for the end of Pro: this adds to the Basic time.
+    await tx`update salon_subscriptions set paid_until = ${t.end}, billing_cycle = ${cycle},
+             updated_at = now() where salon_id = ${salonId}`;
+    return new Date(sub.pendingFrom!).toISOString();
+  }
+  if (t.kind === 'DOWNGRADE_SCHEDULED') {
+    await tx`
+      update salon_subscriptions
+      set pending_plan = ${plan}, pending_from = ${t.start}, paid_until = ${t.end},
+          billing_cycle = ${cycle}, updated_at = now()
+      where salon_id = ${salonId}`;
+    return t.start;
+  }
+  await tx`
+    update salon_subscriptions
+    set plan = ${plan}, billing_cycle = ${cycle}, paid_until = ${t.end},
+        pending_plan = null, pending_from = null, updated_at = now()
+    where salon_id = ${salonId}`;
+  return null;
+}
+
 /**
  * Applies a captured payment once. Safe to call again for the same order (browser and webhook
  * both do): the row is locked and a paid row is returned as it is.
  */
 export async function applyPayment(
   orderId: string,
-  p: Pick<RzpPayment, 'id' | 'amount' | 'currency' | 'method'>
+  p: Pick<RzpPayment, 'id' | 'amount' | 'currency' | 'method'>,
+  /** A super admin approving a payment held for review: the amount check is skipped. */
+  opts: { approvedBy?: string } = {}
 ): Promise<PaidResult | Fail> {
+  const approving = !!opts.approvedBy;
   let review: { salonId: string; reason: string } | null = null;
   let switchFrom: string | null = null;
   let paidMail: Parameters<typeof mailPlanPaid>[0] | null = null;
@@ -187,7 +250,7 @@ export async function applyPayment(
              created_by as "createdBy", period_end as "periodEnd", kind
       from subscription_payments where order_id = ${orderId} for update`;
     if (!row) return fail('Payment not found.');
-    if (row.status === 'PAID' || row.status === 'NEEDS_REVIEW')
+    if (row.status === 'PAID' || (row.status === 'NEEDS_REVIEW' && !approving))
       return {
         ok: true,
         already: true,
@@ -196,7 +259,10 @@ export async function applyPayment(
         plan: row.plan,
         periodEnd: row.periodEnd ? new Date(row.periodEnd).toISOString() : null,
       };
-    const needsReview = async (reason: string): Promise<PaidResult> => {
+    if (approving && row.status !== 'NEEDS_REVIEW')
+      return fail('This payment isn’t waiting for review.');
+    const needsReview = async (reason: string): Promise<PaidResult | Fail> => {
+      if (approving) return fail(`Still can’t apply it: ${reason}`);
       await tx`
         update subscription_payments
         set status = 'NEEDS_REVIEW', payment_id = ${p.id}, method = ${p.method ?? null},
@@ -212,28 +278,12 @@ export async function applyPayment(
         periodEnd: null,
       };
     };
-    if (p.amount !== row.amount * 100 || (p.currency ?? 'INR') !== 'INR')
+    if (!approving && (p.amount !== row.amount * 100 || (p.currency ?? 'INR') !== 'INR'))
       return needsReview(`Amount paid (${p.amount / 100} ${p.currency}) differs from the order.`);
 
-    const loadSub = async () =>
-      (
-        await tx<SubscriptionRow[]>`
-          select trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt", plan,
-                 billing_cycle as "billingCycle", paid_until as "paidUntil",
-                 pending_plan as "pendingPlan", pending_from as "pendingFrom"
-          from salon_subscriptions where salon_id = ${row.salonId} for update`
-      )[0];
-    let sub = await loadSub();
-    if (!sub) {
-      await startTrial(tx, row.salonId, null);
-      sub = await loadSub();
-    }
-    if (sub.pendingFrom && new Date(sub.pendingFrom).getTime() <= Date.now()) {
-      await settlePending(tx, row.salonId);
-      sub = await loadSub();
-    }
+    const sub = await lockSubscription(tx, row.salonId);
     const cycleWord = row.cycle === 'YEARLY' ? 'yearly' : 'monthly';
-    const via = `Paid online${p.method ? ` (${p.method})` : ''}`;
+    const via = `Paid online${p.method ? ` (${p.method})` : ''}${approving ? ' · approved after review' : ''}`;
     let q: { start: string; end: string };
     if (row.kind === 'UPGRADE') {
       const u = upgradeQuote(sub);
@@ -249,24 +299,7 @@ export async function applyPayment(
       const t = nextTerm(sub, row.plan, row.cycle);
       if (!t.ok) return needsReview(t.reason);
       q = t;
-      if (sub.pendingPlan) {
-        // Basic already waits for the end of Pro: this adds to the Basic time.
-        await tx`update salon_subscriptions set paid_until = ${t.end}, billing_cycle = ${row.cycle},
-                 updated_at = now() where salon_id = ${row.salonId}`;
-        switchFrom = new Date(sub.pendingFrom!).toISOString();
-      } else if (t.kind === 'DOWNGRADE_SCHEDULED') {
-        await tx`
-          update salon_subscriptions
-          set pending_plan = ${row.plan}, pending_from = ${t.start}, paid_until = ${t.end},
-              billing_cycle = ${row.cycle}, updated_at = now()
-          where salon_id = ${row.salonId}`;
-        switchFrom = t.start;
-      } else
-        await tx`
-          update salon_subscriptions
-          set plan = ${row.plan}, billing_cycle = ${row.cycle}, paid_until = ${t.end},
-              pending_plan = null, pending_from = null, updated_at = now()
-          where salon_id = ${row.salonId}`;
+      switchFrom = await writeTerm(tx, row.salonId, sub, row.plan, row.cycle, t);
       await tx`
         insert into subscription_events (salon_id, kind, plan, amount, note, actor_id)
         values (${row.salonId}, ${t.kind}, ${row.plan}, ${row.amount},
