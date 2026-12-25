@@ -10,7 +10,7 @@ export default function BusinessHero() {
       {/* Background */}
       <div className="absolute inset-0 z-0">
         <AppImage
-          src="https://img.rocket.new/generatedImages/rocket_gen_img_1d83eeddf-1772073748438.png"
+          src="/assets/images/marketing/owner-with-tablet.webp"
           alt="Professional salon owner reviewing tablet at well-lit reception desk, warm tones, modern interior, dark atmospheric background"
           fill
           priority

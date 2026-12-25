@@ -64,17 +64,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${dmSans.variable} ${fraunces.variable}`}>
-      <body className={dmSans.className}>
-        {children}
-
-        {/* TECH DEBT: Rocket runtime scripts, kept temporarily — verify and remove before production (docs/TECH_DEBT.md). */}
-        <script
-          type="module"
-          async
-          src="https://static.rocket.new/rocket-web.js?_cfg=https%3A%2F%2Fsanwaro2208back.builtwithrocket.new&_be=https%3A%2F%2Fappanalytics.rocket.new&_v=0.1.20"
-        />
-        <script type="module" defer src="https://static.rocket.new/rocket-shot.js?v=0.0.3" />
-      </body>
+      <body className={dmSans.className}>{children}</body>
     </html>
   );
 }

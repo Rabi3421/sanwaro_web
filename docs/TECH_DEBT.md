@@ -7,11 +7,7 @@ Resolve before production unless noted.
 
 | Item | Where | Notes |
 |---|---|---|
-| Rocket runtime scripts | `src/app/layout.tsx` | `rocket-web.js` and `rocket-shot.js` load from `static.rocket.new` on **every** route, including the partner dashboard. Kept temporarily during the UI restructure. Verify whether they are needed; remove if not. Never add them to partner components manually. |
-| Images hosted on Rocket's CDN | `img.rocket.new` URLs in homepage, for-business and mock data | If the Rocket account/CDN goes away these images break. Move to our own storage or `public/`. |
-| Rocket dev loader | `next.config.mjs` (`@dhiwise/component-tagger/nextLoader`) | Dev-only JSX tagger. Remove along with the `rocketCritical` block in `package.json` once we leave Rocket. |
 | `npm start` runs the dev server | `package.json` | `start` is `next dev`; production start is `npm run serve`. Swap before deploying. |
-| `package-lock.json` is git-ignored | `.gitignore` | Lockfile should be committed for reproducible installs. |
 | Site URL points at Rocket | `.env` | `NEXT_PUBLIC_SITE_URL` is a `builtwithrocket.new` domain, so `robots.txt`, `sitemap.xml` and `metadataBase` currently advertise that host. Set the real domain before launch. |
 | Unused provider env keys | `.env` | Supabase, OpenAI, Gemini, Anthropic, Perplexity, Stripe, AdSense placeholders are unused. Prune, and add a `.env.example`. |
 | Contact/social placeholders | `src/config/site.ts` | Support/partnership emails (`*.example`), phone and social links are placeholders. |

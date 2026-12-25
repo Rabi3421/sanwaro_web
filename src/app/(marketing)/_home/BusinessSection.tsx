@@ -61,7 +61,7 @@ export default function BusinessSection() {
           <div className="relative reveal-on-scroll order-2 lg:order-1">
             <div className="rounded-2xl overflow-hidden aspect-[4/3]">
               <AppImage
-                src="https://img.rocket.new/generatedImages/rocket_gen_img_1d83eeddf-1772073748438.png"
+                src="/assets/images/marketing/owner-with-tablet.webp"
                 alt="Salon owner reviewing bookings on tablet at reception desk in well-lit modern salon, warm interior"
                 fill
                 sizes="(max-width: 1024px) 100vw, 50vw"

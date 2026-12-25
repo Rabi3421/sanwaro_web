@@ -45,7 +45,7 @@ export default function HeroSection() {
       {/* Full-bleed background image */}
       <div className="absolute inset-0 z-0">
         <AppImage
-          src="https://img.rocket.new/generatedImages/rocket_gen_img_1f3dc9054-1782809993954.png"
+          src="/assets/images/marketing/salon-interior-warm.webp"
           alt="Warm-lit professional salon interior with styling chairs and mirrors, rich wood tones, atmospheric golden lighting"
           fill
           priority

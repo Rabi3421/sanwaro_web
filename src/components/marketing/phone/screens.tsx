@@ -10,8 +10,8 @@ import ScreenShell from './ScreenShell';
  */
 
 const images = {
-  studio: 'https://img.rocket.new/generatedImages/rocket_gen_img_1f3dc9054-1782809993954.png',
-  bright: 'https://img.rocket.new/generatedImages/rocket_gen_img_1f4b93a63-1774475924125.png',
+  studio: '/assets/images/marketing/salon-interior-warm.webp',
+  bright: '/assets/images/marketing/salon-interior-bright.webp',
   barber: 'https://images.unsplash.com/photo-1442595449221-4697415c7fe0?w=480&q=70',
   spa: 'https://images.unsplash.com/photo-1651065213855-e6094f99ee65?w=480&q=70',
 };

@@ -9,7 +9,7 @@ const studioTypes: SalonCardProps[] = [
   {
     id: 'unisex-salons',
     name: 'Unisex salons',
-    image: 'https://img.rocket.new/generatedImages/rocket_gen_img_1f3dc9054-1782809993954.png',
+    image: '/assets/images/marketing/salon-interior-warm.webp',
     imageAlt:
       'Bright modern salon interior with white styling chairs, large mirrors, well-lit warm atmosphere',
     description: 'Cuts, colour, styling and skin care for everyone.',
@@ -29,7 +29,7 @@ const studioTypes: SalonCardProps[] = [
   {
     id: 'beauty-parlours',
     name: 'Beauty parlours',
-    image: 'https://img.rocket.new/generatedImages/rocket_gen_img_49723b51a-1788967694347.png',
+    image: '/assets/images/marketing/beauty-parlour.webp',
     imageAlt:
       'Elegant beauty parlour with soft lighting, pink and white decor, professional styling stations',
     description: 'Facials, waxing, threading and nail care.',

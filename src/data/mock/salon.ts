@@ -44,12 +44,12 @@ export const mockSalon: Salon = {
     ],
   },
   coverImage: {
-    src: 'https://img.rocket.new/generatedImages/rocket_gen_img_1f3dc9054-1782809993954.png',
+    src: '/assets/images/marketing/salon-interior-warm.webp',
     alt: 'Warm-lit salon interior with styling chairs and mirrors',
   },
   gallery: [
     {
-      src: 'https://img.rocket.new/generatedImages/rocket_gen_img_1f3dc9054-1782809993954.png',
+      src: '/assets/images/marketing/salon-interior-warm.webp',
       alt: 'Styling floor with chairs and mirrors',
     },
     {
@@ -57,11 +57,11 @@ export const mockSalon: Salon = {
       alt: 'Stylist applying highlights to a client',
     },
     {
-      src: 'https://img.rocket.new/generatedImages/rocket_gen_img_1f4b93a63-1774475924125.png',
+      src: '/assets/images/marketing/salon-interior-bright.webp',
       alt: 'Bright, airy salon area with natural light',
     },
     {
-      src: 'https://img.rocket.new/generatedImages/rocket_gen_img_1a10ac698-1772791433982.png',
+      src: '/assets/images/marketing/dark-hair-studio.webp',
       alt: 'Colour studio with moody lighting',
     },
   ],

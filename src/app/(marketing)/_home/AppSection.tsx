@@ -117,7 +117,7 @@ export default function AppSection() {
               <div className="bg-foreground rounded-[2.5rem] p-3 shadow-[0_32px_80px_rgba(23,23,23,0.25)]">
                 <div className="bg-card rounded-[2rem] overflow-hidden aspect-[9/19]">
                   <AppImage
-                    src="https://img.rocket.new/generatedImages/rocket_gen_img_119e97723-1767075064687.png"
+                    src="/assets/images/marketing/app-booking-phone.webp"
                     alt="Mobile app interface showing salon booking screen with clean UI on a smartphone"
                     fill
                     sizes="300px"

@@ -10,7 +10,7 @@ const highlights = [
   {
     id: 'hair-colour',
     name: 'Colour that suits you',
-    image: 'https://img.rocket.new/generatedImages/rocket_gen_img_1a10ac698-1772791433982.png',
+    image: '/assets/images/marketing/dark-hair-studio.webp',
     imageAlt:
       'Stylish dark-themed hair studio with moody lighting, professional equipment and sleek interior',
     specialty: 'Root touch-ups, global colour and balayage',
@@ -20,7 +20,7 @@ const highlights = [
   {
     id: 'bridal',
     name: 'Bridal & occasion makeup',
-    image: 'https://img.rocket.new/generatedImages/rocket_gen_img_1f4b93a63-1774475924125.png',
+    image: '/assets/images/marketing/salon-interior-bright.webp',
     imageAlt:
       'Bright airy salon with natural light, white walls and wooden furniture, minimalist aesthetic',
     specialty: 'Pre-bridal care, HD makeup and draping',

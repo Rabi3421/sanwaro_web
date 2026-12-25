@@ -97,6 +97,3 @@ already paid keep working; the plan page just says online payment isn’t switch
 - Only the owner can pay or see receipts; only a super admin (with two-step sign-in) can change
   plans, and every change needs a reason and is kept in the audit log.
 - Keys and secrets are only read on the server; `.env.local` is not in git.
-
-Worth doing separately: `productionBrowserSourceMaps: true` in `next.config.mjs` publishes the
-readable source of the browser code. Turning it off is safer unless you need it for debugging.
