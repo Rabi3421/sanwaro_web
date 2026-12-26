@@ -5,6 +5,10 @@ and mark the old one replaced.
 
 | Date | Decision | Reason | By |
 |---|---|---|---|
+| 2026-12-26 | Transaction pooler on Vercel with one query at a time per connection | Load test: 960 of 960 worked; 773 hung with the default | Phase 1 |
+| 2026-12-26 | Limits are counted in Postgres, not a separate service | Works across all copies of the app; nothing more to pay for or run | Phase 1 |
+| 2026-12-26 | Error alerts by our own email, no monitoring service yet | Free and enough for the pilot; review before ads | Phase 1 |
+| 2026-12-26 | Tests that save data run only on a throwaway database on the same computer | They can't touch real records | Phase 1 |
 | 2026-12-26 | Website and app launch together. Pilot of 10-20 salons after that, then ads | Founder's choice; pilot before ads is from the master plan | Founder |
 | 2026-12-26 | Login codes by SMS only | Works on every phone. Needs DLT registration before launch | Founder |
 | 2026-12-26 | Host on Vercel Pro | Least maintenance; allows commercial use and a 5-minute schedule | Founder |

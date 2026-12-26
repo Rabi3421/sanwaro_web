@@ -2,7 +2,7 @@
 
 ## Today
 ```
-Browser -> Next.js 15 (pages, server actions, a few routes)
+Browser -> Next.js 16 (pages, server actions, a few routes)
              -> src/server/* business rules -> Postgres 17 + PostGIS (Supabase, Mumbai)
              -> SMTP email | Razorpay | WhatsApp Cloud API (test mode) | SMS (not connected)
 Scheduler -> GET /api/whatsapp/dispatch every 5 minutes (CRON_SECRET)
@@ -44,14 +44,22 @@ Scheduler -> GET /api/whatsapp/dispatch every 5 minutes (CRON_SECRET)
 ## Planned
 | Change | Phase |
 |---|---|
-| Separate development and production databases; Supabase Storage for files; Next.js 16 | 1 |
-| Database connections that suit Vercel (see below) | 1 |
+| Separate production database | 9 |
 | "Queue changed" signal through Supabase Realtime, with no personal data; polling as backup | 3 |
 | Permission table with Manager and Accountant roles | 4 |
 | `/api/v1` over the same server functions, with app login tokens | 5 |
 | Expo app using types generated from the API description | 6 |
 
-**Connection problem to solve in Phase 1:** `src/server/db.ts` uses the session pooler with up to 5
-connections, which suits one long-running server. Vercel runs several copies. The transaction pooler
-is the usual answer, but the note in `db.ts` says parallel queries left it hanging, so test under
-load before choosing.
+## Foundations
+- **Connections:** Vercel uses Supabase's transaction pooler (port 6543), up to 3 connections per copy,
+  one query at a time on each. Don't raise `max_pipeline` in `db.ts`: queries hang. Keep nothing on a
+  connection between transactions.
+- **Taking turns:** `takeTurns` (`db.ts`) is the first statement of a transaction that hands out a
+  token or bill number, or books a stylist.
+- **Limits:** `hit()` in `rate-limit.ts` counts in the database before the work is done.
+- **Files:** one private Storage bucket. `/api/uploads/[id]` checks access and passes the file on. ID
+  documents: the uploader, and HQ staff after two-step sign-in. Without Storage keys, files go in
+  the `uploads` table.
+- **Errors:** `instrumentation.ts` → `error-alert.ts` emails the founder, without personal details, at
+  most once an hour per problem.
+

@@ -3,7 +3,7 @@
 Salon software for India: online booking, walk-in queue, billing, team and marketing tools. By RNP
 Tech Solutions. This app holds the public website, owner dashboard, staff portal and Sanwaro HQ.
 
-Next.js 15, React 19, TypeScript, Tailwind CSS, PostgreSQL with PostGIS (Supabase).
+Next.js 16, React 19, TypeScript, Tailwind CSS, PostgreSQL with PostGIS (Supabase).
 
 ## Run it
 1. `npm install`
@@ -18,9 +18,9 @@ Check which database `.env.local` points to before running migrations, scripts o
 | Command | Use |
 |---|---|
 | `npm run dev` | Development server |
-| `npm run build`, `npm run serve` | Production build and server |
+| `npm run build`, `npm start` | Production build and server |
 | `npm run type-check`, `npm run lint` | Code checks |
-| `npm run test:plans` | Subscription tests |
+| `npm test` | Automated tests; needs a local Postgres, see `docs/TESTING.md` |
 | `npm run db:migrate` | Apply new database migrations |
 
 ## Documents

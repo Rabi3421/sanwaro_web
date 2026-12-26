@@ -24,7 +24,12 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Project rules live in CLAUDE.md; don't let Next.js write its own AGENTS.md.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   poweredByHeader: false,
+  // Otherwise the development log prints what people send, passwords and login codes included.
+  logging: { serverFunctions: false },
   productionBrowserSourceMaps: false,
   distDir: process.env.DIST_DIR || '.next',
   async headers() {

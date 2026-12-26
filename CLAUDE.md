@@ -26,8 +26,8 @@ Never print, commit or share values from `.env.local`.
 |---|---|
 | `npm run dev` | Development server on port 4028 |
 | `npm run type-check`, `npm run lint`, `npm run build` | Run all three before finishing |
-| `npm run test:plans` | Subscription tests; read `docs/TESTING.md` first |
-| `npm run serve` | Production server (`npm start` is still the dev server) |
+| `npm test` | Tests on a throwaway local database; read `docs/TESTING.md` first |
+| `npm start` | Production server, after a build |
 | `npm run db:migrate` | Applies new files in `db/migrations`; ask first |
 
 On Windows, stop the dev server before `npm install`: it locks a file inside `node_modules`.
@@ -42,7 +42,10 @@ On Windows, stop the dev server before `npm install`: it locks a file inside `no
   calls use paise.
 - Salon dates and times are India time; use the helpers in `src/lib/slots.ts`.
 - Server functions return `{ ok: true, ... } | { ok: false, error }` with plain-English errors.
+- Limit anything a stranger can repeat with `hit()`. A transaction that hands out a number or a
+  stylist's time starts with `takeTurns()`.
 - Sensitive changes write to `audit_log` through `audit()`.
+- This is Next.js 16: check `node_modules/next/dist/docs` before using an API from memory.
 - Migrations are numbered, never edited once applied, and only add. Each new table enables row
   level security in the same file.
 - Advertise only what is built. No invented numbers, ratings or reviews.

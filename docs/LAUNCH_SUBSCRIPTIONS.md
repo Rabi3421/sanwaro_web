@@ -1,6 +1,6 @@
 # Launching subscriptions: checklist
 
-Everything in the code is done and tested (`npm run test:plans`). What's left needs your
+Everything in the code is done and tested (`npm test subscription`). What's left needs your
 accounts. Work top to bottom; each step says how to check it worked.
 
 ## 1. Try it with Razorpay test keys (on your computer)

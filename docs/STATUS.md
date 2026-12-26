@@ -2,13 +2,16 @@
 
 Last updated: 2026-12-26. Update this at the end of every phase.
 
-**Now:** Phase 0 is built on branch `phase-0-foundation` and waits for the founder's review.
-**Next:** Phase 1, safe foundations. Needs the founder's go-ahead.
+**Now:** Phase 1 is built on branch `phase-1-safe-foundations` and waits for the founder's review.
+Phase 0 is merged.
+**Before Phase 1 code runs anywhere:** apply migration 0035 to that database first (ask the founder).
+Sign-in fails without it. The older code also works with 0035 applied.
+**Next:** the Phase 1 items under "Waiting on the founder", then Phase 2.
 
 | Phase | State |
 |---|---|
-| 0 Project memory and security patch | Built, in review |
-| 1 Safe foundations | Not started |
+| 0 Project memory and security patch | Done |
+| 1 Safe foundations | Built, in review |
 | 2 Public website | Not started |
 | 3 Booking and queue engine | Not started |
 | 4 Roles, accounts, notifications, HQ | Not started |
@@ -20,7 +23,7 @@ Last updated: 2026-12-26. Update this at the end of every phase.
 
 ## Features
 From a code audit on 2026-12-26. "Built" means the code exists; most screens have not been clicked
-through by hand. Only subscriptions have automated tests.
+through by hand. `TESTING.md` lists what has automated tests.
 
 | Area | State | Missing |
 |---|---|---|
@@ -41,7 +44,7 @@ through by hand. Only subscriptions have automated tests.
 | Account deletion and data export | Missing | All |
 | API for the app | Missing | All |
 | Mobile app | Missing | Still the React Native starter screen |
-| CI and error alerts | Missing | All |
+| CI and error alerts | Built | First run on GitHub; a real alert email from the live site |
 
 ## Known issues
 | # | Issue | Where | Phase |
@@ -50,20 +53,28 @@ through by hand. Only subscriptions have automated tests.
 | 2 | Phone login fails in production because no SMS sender is connected | `src/server/notify.ts` | 2 |
 | 3 | Invented numbers on the business page; price shown as ₹0/month | `for-business/components/BusinessHero.tsx`, `WhySanwaroSection.tsx`, `PricingSection.tsx`; `_home/BusinessSection.tsx` | 2 |
 | 4 | Linked pages don't exist: `/about`, `/contact`, `/support`, `/privacy`, `/terms`, `/cancellation-policy` | `src/config/navigation.ts` | 2 |
-| 5 | Database connections don't suit Vercel | `src/server/db.ts` | 1 |
+| 5 | Built: small, one-query-at-a-time connections for Vercel. Vercel's `DATABASE_URL` must use port 6543 | `src/server/db.ts` | 1 |
 | 6 | One database for everything, with 15 public sample salons | Supabase | 1, 9 |
 | 7 | Queue ignores appointments: a walk-in can take a barber who is booked minutes later | `src/lib/queue.ts`, `callNext` in `src/server/queue.ts` | 3 |
-| 8 | Salon cancels a booking with "notify" on after its plan ended: the booking is cancelled, then the action fails | `cancelBooking` in `src/server/appointments.ts` | 1 |
-| 9 | Login codes: no limit per internet address, and simultaneous guesses can pass the 5-try limit | `src/server/auth/otp.ts` | 1 |
-| 10 | Tables from migrations 0020-0026 don't turn on row security in the files (the current database has it). `spatial_ref_sys` is writable through Supabase's public API | `db/migrations` | 1 |
-| 11 | Photos and ID documents are stored in the database | `uploads` table | 1 |
+| 8 | Fixed: cancelling with "notify" on after the plan ended failed | `src/server/appointments.ts` | 1 |
+| 9 | Fixed: login codes had no limit per internet address, and simultaneous guesses passed the 5-try limit. Passwords, two-step codes and resets had the same gap | `src/server/rate-limit.ts` | 1 |
+| 10 | Fixed in files: row security in 0035; new databases keep PostGIS out of `public`. The current database's `spatial_ref_sys` belongs to Supabase, so switch off the Data API there | `db/migrations`, `scripts/db-migrate.mjs` | 1 |
+| 11 | Built: private Supabase Storage. Waits for keys, then `npm run uploads:move` (4 files today) | `src/server/storage.ts` | 1 |
 | 12 | GSTIN given at sign-up isn't copied to the salon | `approveApplication` in `src/server/review.ts` | 4 |
 | 13 | Contact details, social and store links are placeholders | `src/config/site.ts` | 2 |
+| 14 | Fixed: many people booking one time at once could get a server error (database deadlock) | `src/server/booking.ts` | 1 |
+| 15 | Fixed: several sales at the same moment in one salon could fail | `src/server/pos.ts` | 1 |
+| 16 | Fixed: HQ staff could open ID documents before two-step sign-in | `src/app/api/uploads/[id]` | 1 |
+| 17 | Script limits in the content security policy are not set | `next.config.mjs` | 8 |
+| 18 | 18 warnings from Next.js 16's new React lint rules | `npm run lint` | As files change |
 
-Issues 8 and 9 come from reading the code and haven't been reproduced yet. Smaller items are in
-`TECH_DEBT.md`.
+Smaller items are in `TECH_DEBT.md`.
 
 ## Waiting on the founder
+- [ ] Phase 1: approve migration 0035 on the current database
+- [ ] Phase 1: approve pushing the branch, so GitHub runs the checks with real PostGIS
+- [ ] Phase 1: Supabase → switch off the Data API (Sanwaro doesn't use it)
+- [ ] Phase 1: put `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env.local`, then approve moving the files
 - [ ] DLT registration, SMS provider, sender name and login-code template
 - [ ] Razorpay KYC and test keys
 - [ ] D-U-N-S number, Google Play organisation account, Apple developer account
@@ -75,3 +86,9 @@ Issues 8 and 9 come from reading the code and haven't been reproduced yet. Small
   `package.json`). `npm audit` went from 5 advisories, 1 critical, to 0. Type check, lint, build and
   all 5 plan tests pass. Main pages and resized images load from the production build. Project
   memory created.
+- **2026-12-26, Phase 1:** see the issues marked Fixed or Built. `npm test` builds a new database from
+  the migrations and passes 13 test files, 5 of them the older subscription tests. Building with real
+  PostGIS gave 47 tables, all with row security. Transaction pooler, 30 simulated copies: 960 of 960
+  reads worked with one query at a time per connection; with the library's default, 773 hung.
+  Sign-in, booking, cancelling and a sale were clicked through on a throwaway database.
+  Not tested: real Supabase Storage, a real alert email, the GitHub checks, a Vercel deployment.

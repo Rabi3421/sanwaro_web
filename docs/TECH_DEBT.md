@@ -7,7 +7,6 @@ Resolve before production unless noted.
 
 | Item | Where | Notes |
 |---|---|---|
-| `npm start` runs the dev server | `package.json` | `start` is `next dev`; production start is `npm run serve`. Swap before deploying. |
 | Site URL points at Rocket | `.env` | `NEXT_PUBLIC_SITE_URL` is a `builtwithrocket.new` domain, so `robots.txt`, `sitemap.xml` and `metadataBase` currently advertise that host. Set the real domain before launch. |
 | Unused provider env keys | `.env` | Supabase, OpenAI, Gemini, Anthropic, Perplexity, Stripe, AdSense placeholders are unused. Prune, and add a `.env.example`. |
 | Contact/social placeholders | `src/config/site.ts` | Support/partnership emails (`*.example`), phone and social links are placeholders. |

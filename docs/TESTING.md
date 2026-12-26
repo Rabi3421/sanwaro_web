@@ -1,24 +1,36 @@
 # Testing
 
 ## Which database?
-Tests, migrations and scripts use the database in `.env.local`. Until Phase 1 there is only one.
-Check which one it is before running anything that writes.
+`npm test` only accepts a Postgres on the same computer. It creates databases named
+`sanwaro_test_…` and drops them afterwards. It never reads `.env.local`. Migrations and other scripts
+do use `.env.local`, so check which database that is first.
 
 ## Automated checks
-| Check | Command | Changes data? |
-|---|---|---|
-| Types | `npm run type-check` | No |
-| Lint | `npm run lint` | No |
-| Production build | `npm run build` | No |
-| Security advisories | `npm audit` | No |
-| Subscriptions | `npm run test:plans` | Rolled back |
+| Check | Command |
+|---|---|
+| Types, lint, build | `npm run type-check`, `npm run lint`, `npm run build` |
+| All tests | `npm run build`, then `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres npm test` |
+| Some tests | `npm test booking billing` |
+| Security advisories | `npm audit` |
 
-**Subscription tests:** each file runs in one transaction that is always rolled back
-(`tests/harness.mts`), with email off and Razorpay faked. Run them one after another: they lock the
-same salon rows. While they run they hold those rows, so don't run them on a database with real
-customers. `npm run test:plans` needs a Unix-style shell (Git Bash on Windows).
+GitHub runs all of these on every push (`.github/workflows/checks.yml`). Each test file gets its own
+copy of a database built from `db/migrations` plus made-up salons (`tests/fixtures.mjs`).
 
-**Not covered yet:** booking, queue, billing, permissions, salon-to-salon isolation. Phase 1 adds them.
+| Test | Proves |
+|---|---|
+| `schema` | Every table has row security |
+| `login` | Limits hold when requests arrive together |
+| `booking`, `billing` | One slot, one booking; one visit, one bill; correct totals, stock and tax |
+| `isolation` | One salon can't change or read another's records. **Add each new salon function here** |
+| `pages` | The real site as 9 kinds of visitor: pages, files, headers, scheduler |
+| `actions` | Every server action checks who is asking |
+| `alerts` | Error emails carry no personal details |
+| `subscription-*` | Trial, limits, payments, lifecycle, HQ controls |
+
+**On the founder's Windows computer** the PostGIS add-on is blocked by Windows, so tests use a small
+stand-in (`tests/postgis-standin.sql`). It is never used on GitHub.
+
+**Not covered:** loyalty, packages, pay and reports beyond isolation; real SMS, WhatsApp and Razorpay.
 
 ## By hand
 These save real records, so ask first and use names starting with "Test".
