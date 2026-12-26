@@ -3,6 +3,7 @@ import { sql } from '../db';
 import { audit } from '../audit';
 import { hashPassword, hashToken, randomToken } from '../crypto';
 import { mailPasswordReset, RESET_MINUTES } from '../onboarding-mail';
+import { hit, ipBucket } from '../rate-limit';
 import { passwordProblem } from './password-rules';
 
 /**
@@ -24,12 +25,9 @@ export async function requestPasswordReset(raw: string, ip: string | null): Prom
   if (!EMAIL.test(email) || email.length > 200)
     return { ok: false, error: 'Enter the email you sign in with.' };
 
-  const [{ byEmail, byIp }] = await sql<{ byEmail: number; byIp: number }[]>`
-    select count(*) filter (where target_id = ${email})::int as "byEmail",
-           count(*) filter (where ${ip}::text is not null and ip = ${ip})::int as "byIp"
-    from audit_log
-    where action = 'auth.reset_requested' and created_at > now() - interval '1 hour'`;
-  if (byIp >= PER_IP_HOUR) return { ok: false, error: 'Too many requests. Try again in an hour.' };
+  const bucket = ipBucket(ip);
+  if (bucket && !(await hit(`reset-ip:${bucket}`, PER_IP_HOUR, 3600)).ok)
+    return { ok: false, error: 'Too many requests. Try again in an hour.' };
   await audit({
     actorId: null,
     action: 'auth.reset_requested',
@@ -38,7 +36,7 @@ export async function requestPasswordReset(raw: string, ip: string | null): Prom
     ip: ip ?? undefined,
   });
   // Quietly stop after a few emails to the same address.
-  if (byEmail >= PER_EMAIL_HOUR) return { ok: true };
+  if (!(await hit(`reset:${email}`, PER_EMAIL_HOUR, 3600)).ok) return { ok: true };
 
   const [u] = await sql<{ id: string; email: string; name: string | null }[]>`
     select id, email, name from users where lower(email) = ${email} and status = 'ACTIVE'`;

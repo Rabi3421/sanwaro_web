@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { sql } from './db';
+import { sql, takeTurns } from './db';
 import { takingNew } from './subscription';
 import { audit } from './audit';
 import { appUrl, sendSms } from './notify';
@@ -377,6 +377,7 @@ export async function createBooking(user: SessionUser, input: unknown): Promise<
   for (const candidate of candidates) {
     try {
       id = await sql.begin(async (tx) => {
+        await takeTurns(tx, `chair:${candidate}`);
         const [c] = await tx<{ id: string }[]>`
           insert into customers (salon_id, phone, name, user_id)
           values (${d.salonId}, ${user.phone}, ${name}, ${user.id})

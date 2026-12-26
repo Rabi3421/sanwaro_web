@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { runDispatch } from '@/server/wa';
 import { runPlanReminders } from '@/server/plan-reminders';
+import { reportError } from '@/server/error-alert';
+import { pruneRateLimits } from '@/server/rate-limit';
 
 /**
  * Run every 5 minutes by the scheduler: queues scheduled campaigns, booking reminders, plan
@@ -20,10 +22,12 @@ function allowed(req: NextRequest) {
 async function run(req: NextRequest) {
   if (!allowed(req)) return NextResponse.json({ error: 'Not allowed' }, { status: 401 });
   const result = await runDispatch();
-  const plans = await runPlanReminders().catch((e) => {
+  const plans = await runPlanReminders().catch(async (e) => {
     console.error('plan reminders failed', e);
+    await reportError(e, '/api/whatsapp/dispatch (plan reminders)');
     return { error: String(e) };
   });
+  await pruneRateLimits().catch((e) => console.error('rate limit clean-up failed', e));
   return NextResponse.json({ ...result, plans });
 }
 

@@ -9,6 +9,7 @@ import { landingPath } from '@/server/auth/roles';
 import { verifyPassword } from '@/server/crypto';
 import { audit } from '@/server/audit';
 import { clientInfo } from '@/server/request';
+import { clearHits, hit, ipBucket } from '@/server/rate-limit';
 
 export type ActionResult =
   { ok: false; error: string } | { ok: true; devCode?: string; phone?: string };
@@ -62,7 +63,9 @@ export async function verifyLoginCode(
   redirect(await landingPath(me, next));
 }
 
-const MAX_FAILED = 8;
+const MAX_TRIES = 8;
+/** Per internet address: a whole salon can share one. */
+const MAX_TRIES_PER_IP = 60;
 
 export async function passwordLogin(
   identifier: string,
@@ -74,10 +77,12 @@ export async function passwordLogin(
   if (!id || !secret) return { ok: false, error: 'Enter your login ID and password.' };
   const { ip } = await clientInfo();
 
-  const [{ failed }] = await sql<{ failed: number }[]>`
-    select count(*)::int as failed from audit_log
-    where action = 'auth.login_failed' and target_id = ${key} and created_at > now() - interval '15 minutes'`;
-  if (failed >= MAX_FAILED) {
+  // Counted before the password is checked; a correct one clears the login ID's count.
+  const bucket = ipBucket(ip);
+  if (
+    !(await hit(`login:${key}`, MAX_TRIES, 15 * 60)).ok ||
+    (bucket && !(await hit(`login-ip:${bucket}`, MAX_TRIES_PER_IP, 15 * 60)).ok)
+  ) {
     return {
       ok: false,
       error: 'Too many wrong tries. Wait 15 minutes or sign in with your phone.',
@@ -110,6 +115,7 @@ export async function passwordLogin(
     return { ok: false, error: 'That login ID and password don’t match.' };
   }
 
+  await clearHits(`login:${key}`);
   await createSession(userId, method);
   await audit({
     actorId: userId,

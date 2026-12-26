@@ -5,10 +5,13 @@ import postgres from 'postgres';
 const sql = postgres(process.env.DATABASE_URL, { prepare: false, onnotice: () => {} });
 try {
   await sql.begin(async (tx) => {
-    const users = await tx`select id from users where phone like '+9190000000%' or email like '%@sanwaro.test'`;
+    const users =
+      await tx`select id from users where phone like '+9190000000%' or email like '%@sanwaro.test'`;
     const ids = users.map((u) => u.id);
     if (!ids.length) return console.log('no test accounts');
-    const salons = (await tx`select id from salons where owner_id = any(${ids}::uuid[])`).map((s) => s.id);
+    const salons = (await tx`select id from salons where owner_id = any(${ids}::uuid[])`).map(
+      (s) => s.id
+    );
     await tx`delete from audit_log where actor_id = any(${ids}::uuid[]) or salon_id = any(${salons}::uuid[])
              or target_id in (select id::text from salon_applications where applicant_user_id = any(${ids}::uuid[]))
              or target_id = any(${ids}::text[]) or (target_type = 'login' and target_id like '%@sanwaro.test')`;

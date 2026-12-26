@@ -5,16 +5,16 @@
   "scripts": {
     "dev": "next dev -p 4028",
     "build": "next build",
-    "start": "next dev -p 4028",
-    "lint": "next lint",
-    "lint:fix": "next lint --fix",
+    "start": "next start",
+    "lint": "eslint src tests scripts",
+    "lint:fix": "eslint src tests scripts --fix",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,md,json}\"",
-    "serve": "next start",
     "type-check": "tsc --noEmit",
     "db:migrate": "node --env-file=.env.local scripts/db-migrate.mjs",
     "admin:create": "node --env-file=.env.local scripts/create-admin.mjs",
     "test:cleanup": "node --env-file=.env.local scripts/remove-test-accounts.mjs",
-    "test:plans": "for t in tests/subscription-*.test.mts; do echo \"== $t\"; npx tsx --conditions=react-server --env-file=.env.local --tsconfig tsconfig.json \"$t\" || exit 1; done"
+    "test": "node scripts/test.mjs",
+    "uploads:move": "node --env-file=.env.local scripts/move-uploads.mjs"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
@@ -22,7 +22,7 @@
     "@tailwindcss/typography": "^0.5.16",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.7.0",
-    "next": "15.5.31",
+    "next": "16.5.3",
     "postgres": "^4.2.0",
     "qrcode": "^1.5.4",
     "react": "19.0.3",
@@ -33,8 +33,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3",
-    "@netlify/plugin-nextjs": "^5.11.1",
     "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
@@ -44,13 +42,14 @@
     "@typescript-eslint/parser": "^8.29.0",
     "autoprefixer": "10.4.2",
     "eslint": "^9",
-    "eslint-config-next": "^15.5.31",
+    "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "^10.1.1",
     "eslint-plugin-prettier": "^5.2.6",
     "postcss": "8.5.35",
     "prettier": "^3.5.3",
     "tailwindcss": "3.4.6",
     "tailwindcss-animate": "^1.0.7",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   },
   "overrides": {
@@ -61,5 +60,8 @@
     "@tailwindcss/typography": {
       "postcss-selector-parser": "^6.1.6"
     }
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

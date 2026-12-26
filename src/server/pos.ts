@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { sql } from './db';
+import { sql, takeTurns } from './db';
 import { onReceipt } from './wa';
 import { randomToken } from './crypto';
 import { audit } from './audit';
@@ -223,6 +223,7 @@ export async function createSale(
 
   try {
     const result = await sql.begin(async (tx) => {
+      await takeTurns(tx, `numbers:${salonId}`);
       const [salon] = await tx<{ gst_enabled: boolean; gst_rate: number; gstin: string | null }[]>`
         select gst_enabled, gst_rate::float8 as gst_rate, gstin from salons where id = ${salonId}`;
 

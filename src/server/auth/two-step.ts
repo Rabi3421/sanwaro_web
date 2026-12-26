@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { sql } from '../db';
 import { audit } from '../audit';
 import { clientInfo } from '../request';
+import { clearHits, hit } from '../rate-limit';
 import { decryptSecret, encryptSecret, hashToken } from '../crypto';
 import { markSessionVerified, type SessionUser } from './session';
 import {
@@ -16,8 +17,7 @@ import {
 
 /** Two-step sign-in for admins: an authenticator app code on every new sign-in. */
 
-const MAX_FAILS = 5;
-const WINDOW = '15 minutes';
+const MAX_TRIES = 5;
 
 export type TwoStepResult = { ok: true } | { ok: false; error: string };
 
@@ -35,12 +35,9 @@ export async function setupDetails(user: SessionUser) {
   return { key: groupKey(secret), qr };
 }
 
-async function tooManyFails(userId: string) {
-  const [{ n }] = await sql<{ n: number }[]>`
-    select count(*)::int as n from audit_log
-    where action = 'auth.2fa_failed' and target_id = ${userId}
-      and created_at > now() - ${WINDOW}::interval`;
-  return n >= MAX_FAILS;
+/** Counts a try before the code is checked, so guesses sent together can't pass the limit. */
+async function tooManyTries(userId: string) {
+  return !(await hit(`2fa:${userId}`, MAX_TRIES, 15 * 60)).ok;
 }
 
 async function logFail(userId: string) {
@@ -72,7 +69,7 @@ export async function confirmSetup(
   code: string
 ): Promise<{ ok: true; codes: string[] } | { ok: false; error: string }> {
   if (user.totpEnabled) return { ok: false, error: 'Two-step sign-in is already on.' };
-  if (await tooManyFails(user.id)) return { ok: false, error: LOCKED };
+  if (await tooManyTries(user.id)) return { ok: false, error: LOCKED };
   const [row] = await sql<{ pending: string | null }[]>`
     select totp_pending_secret as pending from users where id = ${user.id}`;
   const secret = row?.pending ? decryptSecret(row.pending) : null;
@@ -91,6 +88,7 @@ export async function confirmSetup(
     where id = ${user.id}`;
   // Other sessions signed in before two-step existed: end them.
   await sql`delete from sessions where user_id = ${user.id} and id <> ${user.sessionId}`;
+  await clearHits(`2fa:${user.id}`);
   await markSessionVerified(user.sessionId);
   const codes = await storeRecoveryCodes(user.id);
   const { ip } = await clientInfo();
@@ -111,7 +109,7 @@ export async function verifySecondStep(
   kind: 'app' | 'recovery'
 ): Promise<TwoStepResult & { remaining?: number }> {
   if (!user.totpEnabled) return { ok: false, error: 'Two-step sign-in is not set up.' };
-  if (await tooManyFails(user.id)) return { ok: false, error: LOCKED };
+  if (await tooManyTries(user.id)) return { ok: false, error: LOCKED };
   const { ip } = await clientInfo();
 
   if (kind === 'recovery') {
@@ -125,6 +123,7 @@ export async function verifySecondStep(
       await logFail(user.id);
       return { ok: false, error: 'That recovery code is wrong or already used.' };
     }
+    await clearHits(`2fa:${user.id}`);
     await markSessionVerified(user.sessionId);
     const [{ n }] = await sql<{ n: number }[]>`
       select count(*)::int as n from recovery_codes where user_id = ${user.id} and used_at is null`;
@@ -157,6 +156,7 @@ export async function verifySecondStep(
     update users set totp_last_step = ${step}
     where id = ${user.id} and (totp_last_step is null or totp_last_step < ${step}) returning id`;
   if (!ok) return { ok: false, error: 'That code was just used. Wait for the next one.' };
+  await clearHits(`2fa:${user.id}`);
   await markSessionVerified(user.sessionId);
   await audit({
     actorId: user.id,
@@ -180,7 +180,7 @@ export async function regenerateRecoveryCodes(
   code: string
 ): Promise<{ ok: true; codes: string[] } | { ok: false; error: string }> {
   if (!user.totpEnabled || !user.mfaVerified) return { ok: false, error: 'Sign in again first.' };
-  if (await tooManyFails(user.id)) return { ok: false, error: LOCKED };
+  if (await tooManyTries(user.id)) return { ok: false, error: LOCKED };
   const [row] = await sql<{ secret: string | null; last: string | null }[]>`
     select totp_secret as secret, totp_last_step as last from users where id = ${user.id}`;
   const secret = row?.secret ? decryptSecret(row.secret) : null;
@@ -193,6 +193,7 @@ export async function regenerateRecoveryCodes(
     };
   }
   await sql`update users set totp_last_step = ${step} where id = ${user.id}`;
+  await clearHits(`2fa:${user.id}`);
   const codes = await storeRecoveryCodes(user.id);
   const { ip } = await clientInfo();
   await audit({

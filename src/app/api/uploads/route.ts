@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { sql } from '@/server/db';
 import { getCurrentUser } from '@/server/auth/session';
+import { deleteFile, putFile, storageReady } from '@/server/storage';
 
 const MAX_BYTES = 3 * 1024 * 1024;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -31,8 +33,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'File is larger than 3 MB' }, { status: 413 });
 
   const bytes = Buffer.from(await file.arrayBuffer());
-  const [row] = await sql<{ id: string }[]>`
-    insert into uploads (owner_user_id, mime, size, bytes, is_private)
-    values (${user.id}, ${file.type}, ${bytes.length}, ${bytes}, ${isPrivate}) returning id`;
-  return NextResponse.json({ id: row.id });
+  const id = randomUUID();
+  const path = storageReady() ? `${isPrivate ? 'private' : 'public'}/${id}` : null;
+  if (path) await putFile(path, bytes, file.type);
+  try {
+    await sql`
+      insert into uploads (id, owner_user_id, mime, size, bytes, storage_path, is_private)
+      values (${id}, ${user.id}, ${file.type}, ${bytes.length}, ${path ? null : bytes}, ${path}, ${isPrivate})`;
+  } catch (e) {
+    if (path) await deleteFile(path).catch(() => {}); // don't leave a file nobody can find
+    throw e;
+  }
+  return NextResponse.json({ id });
 }

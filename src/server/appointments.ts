@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { sql } from './db';
+import { sql, takeTurns } from './db';
 import { newWorkBlocked } from './entitlements';
 import { audit } from './audit';
 import { randomToken } from './crypto';
@@ -172,6 +172,7 @@ export async function ownerBook(
   for (const candidate of await pickOrder(salonId, d.date, slot, d.staffId)) {
     try {
       const r = await sql.begin(async (tx) => {
+        await takeTurns(tx, `chair:${candidate}`);
         let c: { id: string; name: string };
         if (d.customer.type === 'EXISTING') {
           [c] = await tx<{ id: string; name: string }[]>`
@@ -302,11 +303,14 @@ export async function moveBooking(
       : await pickOrder(salonId, d.date, slot, null);
   for (const candidate of order) {
     try {
-      const rows = await sql`
-        update appointments set starts_at = ${startsAt}, ends_at = ${endsAt}, service_date = ${d.date}::date,
-          staff_id = ${candidate}, duration_min = ${res.durationMin}::int, updated_at = now()
-        where id = ${id} and salon_id = ${salonId} and status in ('BOOKED', 'CONFIRMED')
-        returning id`;
+      const rows = await sql.begin(async (tx) => {
+        await takeTurns(tx, `chair:${candidate}`);
+        return tx`
+          update appointments set starts_at = ${startsAt}, ends_at = ${endsAt}, service_date = ${d.date}::date,
+            staff_id = ${candidate}, duration_min = ${res.durationMin}::int, updated_at = now()
+          where id = ${id} and salon_id = ${salonId} and status in ('BOOKED', 'CONFIRMED')
+          returning id`;
+      });
       if (!rows.length) return { ok: false, error: 'Only an upcoming booking can be moved.' };
       staffId = candidate;
       break;
@@ -355,13 +359,16 @@ export async function checkInBooking(
 
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      const [row] = await sql<{ token: number }[]>`
-        update appointments set status = 'WAITING', checked_in_at = now(),
-          track_code = coalesce(track_code, ${randomToken(6)}), updated_at = now(),
-          token = (select coalesce(max(token), 0) + 1 from appointments
-                   where salon_id = ${salonId} and service_date = ${TODAY})
-        where id = ${id} and salon_id = ${salonId} and status in ('BOOKED', 'CONFIRMED')
-        returning token`;
+      const [row] = await sql.begin(async (tx) => {
+        await takeTurns(tx, `numbers:${salonId}`);
+        return tx<{ token: number }[]>`
+          update appointments set status = 'WAITING', checked_in_at = now(),
+            track_code = coalesce(track_code, ${randomToken(6)}), updated_at = now(),
+            token = (select coalesce(max(token), 0) + 1 from appointments
+                     where salon_id = ${salonId} and service_date = ${TODAY})
+          where id = ${id} and salon_id = ${salonId} and status in ('BOOKED', 'CONFIRMED')
+          returning token`;
+      });
       if (!row) return { ok: false, error: 'This booking is not waiting to arrive.' };
       await audit({
         actorId,
@@ -403,10 +410,16 @@ export async function cancelBooking(
     salonId,
   });
   if (notify) {
-    const salon = (await salonForBooking(salonId))!;
+    // salonForBooking is null once the plan has ended. The client is still told, but without a
+    // link to a page that can't take their booking.
+    const [[salon], open] = await Promise.all([
+      sql<{ name: string }[]>`select name from salons where id = ${salonId}`,
+      salonForBooking(salonId),
+    ]);
+    const again = open ? ` Book again: ${appUrl(`/s/${open.slug}`)}` : '';
     await sms(
       b.phone,
-      `${salon.name}: your booking for ${shortDay(b.day)}, ${minutesLabel(b.minutes)} is cancelled. Book again: ${appUrl(`/s/${salon.slug}`)}`
+      `${salon.name}: your booking for ${shortDay(b.day)}, ${minutesLabel(b.minutes)} is cancelled.${again}`
     );
   }
   return { ok: true };

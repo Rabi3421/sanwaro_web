@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { sql } from './db';
+import { sql, takeTurns } from './db';
 import { newWorkBlocked } from './entitlements';
 import { randomToken } from './crypto';
 import { normalizeIndianPhone } from './phone';
@@ -166,6 +166,7 @@ export async function addWalkIn(
   const name = d.name || null;
 
   const result = await sql.begin(async (tx) => {
+    await takeTurns(tx, `numbers:${salonId}`);
     // Customer identity is the phone number, per salon. No phone = a one-off walk-in record.
     let customerId: string;
     if (phone) {

@@ -18,7 +18,9 @@ const { values } = parseArgs({
 
 const digits = (values.phone ?? '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
 if (!/^[6-9]\d{9}$/.test(digits) || !values.name || !values.email?.includes('@')) {
-  console.error('Usage: npm run admin:create -- --phone 98765xxxxx --name "Your Name" --email you@example.com [--role SUPER_ADMIN|EXECUTIVE]');
+  console.error(
+    'Usage: npm run admin:create -- --phone 98765xxxxx --name "Your Name" --email you@example.com [--role SUPER_ADMIN|EXECUTIVE]'
+  );
   process.exit(1);
 }
 if (!['SUPER_ADMIN', 'EXECUTIVE'].includes(values.role)) {
@@ -31,7 +33,8 @@ const email = values.email.trim().toLowerCase();
 const sql = postgres(process.env.DATABASE_URL, { prepare: false, onnotice: () => {} });
 
 try {
-  const [clash] = await sql`select phone from users where lower(email) = ${email} and phone <> ${phone}`;
+  const [clash] =
+    await sql`select phone from users where lower(email) = ${email} and phone <> ${phone}`;
   if (clash) throw new Error(`${email} is already used by another account`);
 
   const [user] = await sql`
@@ -60,9 +63,13 @@ try {
     values (${user.id}, 'ACTIVATE', ${createHash('sha256').update(token).digest('hex')}, now() + interval '48 hours')`;
 
   const base = process.env.APP_URL ?? 'http://localhost:4028';
-  console.log(`\n${values.role === 'SUPER_ADMIN' ? 'Super admin' : 'Executive'} ready: ${values.name} (${phone}, ${email})`);
+  console.log(
+    `\n${values.role === 'SUPER_ADMIN' ? 'Super admin' : 'Executive'} ready: ${values.name} (${phone}, ${email})`
+  );
   console.log(`You can sign in now with your mobile number + OTP.`);
-  console.log(`To ${user.password_hash ? 'reset' : 'set'} a password, open this link within 48 hours:\n  ${base}/activate/${token}\n`);
+  console.log(
+    `To ${user.password_hash ? 'reset' : 'set'} a password, open this link within 48 hours:\n  ${base}/activate/${token}\n`
+  );
 } catch (e) {
   console.error('Failed:', e.message);
   process.exitCode = 1;

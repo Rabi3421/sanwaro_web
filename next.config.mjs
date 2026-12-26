@@ -1,10 +1,35 @@
 import { imageHosts } from './image-hosts.config.mjs';
 
+/**
+ * Sent with every page. The content policy covers what can't break a page (who may frame Sanwaro,
+ * where forms go, plugins); limiting scripts as well is on the Phase 8 list.
+ */
+const securityHeaders = [
+  {
+    key: 'Content-Security-Policy',
+    value: [
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "form-action 'self' https://api.razorpay.com",
+    ].join('; '),
+  },
+  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
+  // Browsers ignore this on http://localhost.
+  { key: 'Strict-Transport-Security', value: 'max-age=63072000' },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  poweredByHeader: false,
   productionBrowserSourceMaps: false,
   distDir: process.env.DIST_DIR || '.next',
-  // TypeScript and ESLint errors both fail the build.
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }];
+  },
   async redirects() {
     return [
       // The customer web marketplace was removed; discovery and booking live in the app.
@@ -19,25 +44,6 @@ const nextConfig = {
     remotePatterns: imageHosts,
     minimumCacheTTL: 60,
     qualities: [75, 85, 100],
-  },
-  webpack(
-    config,
-    {
-      dev: dev
-    }
-  ) {
-    if (dev) {
-      const ignoredPaths = (process.env.WATCH_IGNORED_PATHS || '')
-        .split(',')
-        .map((p) => p.trim())
-        .filter(Boolean);
-      config.watchOptions = {
-        ignored: ignoredPaths.length
-          ? ignoredPaths.map((p) => `**/${p.replace(/^\/+|\/+$/g, '')}/**`)
-          : undefined,
-      };
-    }
-    return config;
   },
 };
 export default nextConfig;
